@@ -1,0 +1,90 @@
+---
+title: "Introduction to immNephelia"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Introduction to immNephelia}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r setup}
+library(immNephelia)
+```
+
+# Introduction
+
+`immNephelia` is an R package designed to build, analyze, and visualize multilayer networks of T-cell receptor (TCR) interactions. This vignette provides an overview of the package's functionality and demonstrates how to use its core functions.
+
+# Installation
+
+You can install the development version of `immNephelia` from GitHub with:
+
+```r
+# install.packages("devtools")
+# devtools::install_github("NickBorcherding/immNephelia")
+```
+
+# Core Functions
+
+The package provides a set of functions to handle the entire workflow from network construction to analysis and export.
+
+## `build_network()`
+
+This is the main function for constructing the multilayer network. It takes a data frame of TCR, HLA, and peptide data as input.
+
+```{r build_network, eval=FALSE}
+# Placeholder for example code
+# net <- build_network(immNephelia_example)
+```
+
+## `community_epitope()`
+
+This function identifies communities within the network, which can help in identifying epitope-specific TCR clusters.
+
+```{r community_epitope, eval=FALSE}
+# Placeholder for example code
+# net_with_communities <- community_epitope(net)
+```
+
+## `public_hubs()`
+
+This function helps in finding highly connected "public" TCRs in the network.
+
+```{r public_hubs, eval=FALSE}
+# Placeholder for example code
+# hubs <- public_hubs(net, min_degree = 10)
+```
+
+## `plot_network()`
+
+This function allows for the visualization of different layers of the network.
+
+```{r plot_network, eval=FALSE}
+# Placeholder for example code
+# plot_network(net, layer = "tcr_tcr")
+```
+
+## `export_graphml()`
+
+This function exports the network to a GraphML file for use in external software like Cytoscape or Gephi.
+
+```{r export_graphml, eval=FALSE}
+# Placeholder for example code
+# export_graphml(net, path = "immNephelia_network.graphml")
+```
+
+## `summarize_network()`
+
+This function provides a summary of the network's properties.
+
+```{r summarize_network, eval=FALSE}
+# Placeholder for example code
+# summary_stats <- summarize_network(net)
+```
