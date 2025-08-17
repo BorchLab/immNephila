@@ -7,12 +7,12 @@
 community_epitope(g, method = "leiden")
 }
 \arguments{
-\item{g}{An igraph object, as produced by \code{\link{build_network}}.}
+\item{g}{An igraph object, as produced by \code{\link{build_multilayer_network}}.}
 
 \item{method}{The community detection algorithm to use. Defaults to "leiden".}
 }
 \value{
-A data frame or igraph object with community membership information.
+An igraph object with a new "community" vertex attribute.
 }
 \description{
 This function applies a community detection algorithm to the

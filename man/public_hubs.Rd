@@ -12,11 +12,10 @@ public_hubs(g, min_degree)
 \item{min_degree}{The minimum degree for a node to be considered a hub.}
 }
 \value{
-A data frame listing the public hub TCRs and their properties.
+A data frame listing the hub nodes and their properties.
 }
 \description{
-This function identifies highly connected TCRs (hubs) that are
-present in multiple samples or subjects, often referred to as "public" TCRs.
+This function identifies highly connected nodes (hubs) in the network.
 }
 \examples{
 # Example usage (to be added)

@@ -9,10 +9,19 @@
 #' @return Invisibly returns the path to the saved file.
 #' @export
 #'
+#' @importFrom igraph write_graph is_igraph
+#'
 #' @examples
 #' # Example usage (to be added)
 export_graphml <- function(g, path) {
-  # Input validation and implementation to follow
-  message("export_graphml function is not yet implemented.")
+  if (!igraph::is_igraph(g)) {
+    stop("Input must be an igraph object.")
+  }
+  if (!is.character(path) || length(path) != 1) {
+    stop("`path` must be a single character string.")
+  }
+
+  igraph::write_graph(g, file = path, format = "graphml")
+
   return(invisible(path))
 }

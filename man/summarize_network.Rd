@@ -10,11 +10,11 @@ summarize_network(g)
 \item{g}{An igraph object.}
 }
 \value{
-A list or data frame containing network summary statistics.
+A named list containing network summary statistics.
 }
 \description{
 This function calculates and returns a summary of the network,
-including metrics like node and edge counts, density, and degree distribution.
+including metrics like node and edge counts, density, and number of components.
 }
 \examples{
 # Example usage (to be added)

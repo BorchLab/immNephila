@@ -4,12 +4,14 @@
 \alias{plot_network}
 \title{Plot a layer of the TCR network}
 \usage{
-plot_network(g, layer = "tcr_tcr")
+plot_network(g, layer = "tcr_tcr", color_by_type = TRUE)
 }
 \arguments{
 \item{g}{An igraph object.}
 
-\item{layer}{The network layer to plot (e.g., "tcr_tcr").}
+\item{layer}{The network layer to plot (e.g., "tcr_tcr"). If NULL, all layers are plotted.}
+
+\item{color_by_type}{A logical indicating whether to color nodes by their 'type' attribute.}
 }
 \value{
 A ggplot object representing the network plot.
