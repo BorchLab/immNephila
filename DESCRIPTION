@@ -1,14 +1,9 @@
 Package: immNephelia
 Title: Build TCR-TCR, TCR-HLA, and TCR-Peptide Multilayer Graphs
-Version: 0.0.0.9000
+Version: 0.99.0
 Authors@R:
-    person("Nick", "Borcherding", email = "nick.borcherding@example.com", role = c("aut", "cre"),
-           comment = c(ORCID = "0000-0002-2134-2147"))
-Description: An R package to build and analyze multilayer graphs of T-cell
-    receptor (TCR) interactions, including TCR-TCR, TCR-HLA, and
-    TCR-peptide layers. It provides tools for network construction based
-    on various similarity metrics, community detection, and
-    visualization.
+    person("Nick", "Borcherding", email = "ncborch@gmail.com", role = c("aut", "cre"))
+Description: An R package to build and analyze multilayer graphs of T-cell receptor (TCR) interactions, including TCR-TCR, TCR-HLA, and TCR-peptide layers. It provides tools for network construction based on various similarity metrics, community detection, and visualization.
 License: MIT + file LICENSE
 URL: https://github.com/NickBorcherding/immNephelia
 BugReports: https://github.com/NickBorcherding/immNephelia/issues
