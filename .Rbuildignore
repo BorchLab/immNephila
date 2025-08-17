@@ -1,0 +1,8 @@
+^LICENSE\.md$
+^\.github$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^data-raw$
+^\.lintr$
+^immNephelia\.md$
