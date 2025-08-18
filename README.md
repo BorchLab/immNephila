@@ -2,7 +2,9 @@
 
 Multi-layer repertoire network analysis for adaptive immune receptor sequencing (AIRR) data
 
-## Overview
+## Introduction
+
+<img align="right" src="https://github.com/ncborcherding/immNephila/blob/main/www/immnephia_hex.png" width="305" height="352">
 
 immNephila is an R package designed for building and analyzing multi-layer repertoire networks from immune receptor sequencing data. Unlike single-layer approaches, immNephila allows users to construct and explore networks that integrate multiple similarity metrics (e.g., nucleotide edit distance, amino acid similarity, V/J gene usage, HLA restriction, metadata layers). This approach captures the complexity of adaptive immune repertoires while enabling scalable, customizable analyses.
 
