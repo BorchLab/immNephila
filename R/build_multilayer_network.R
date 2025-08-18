@@ -40,7 +40,10 @@ build_multilayer_network <- function(x,
                                      aa_property = "hydrophobicity") {
 
   # Input validation and data preparation
-  if (!is.data.frame(x)) stop("`x` must be a data frame.")
+  if (inherits(x, "Seurat") || inherits(x, "SingleCellExperiment")) {
+    x <- immApex::getIR(x)
+  }
+  if (!is.data.frame(x)) stop("`x` must be a data frame, Seurat, or SingleCellExperiment object.")
   if (!tcr_col %in% names(x)) stop("`tcr_col` not found in `x`.")
   x[[tcr_col]] <- as.character(x[[tcr_col]])
   if (hla_col %in% names(x)) x[[hla_col]] <- as.character(x[[hla_col]])
