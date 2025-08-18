@@ -65,9 +65,7 @@ A multi-layer repertoire network consists of nodes (unique immune receptor seque
 ## Roadmap
 
 - [] GPU-accelerated similarity computation
-- [] Integration with Seurat and SingleCellExperiment objects
 - [] Support for multi-omic layers (e.g., transcriptomic similarity)
-- [] Extended visualization templates (force-directed embeddings, UpSet plots of layers)
 
 ## Bug Reports/New Features
 
