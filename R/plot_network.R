@@ -16,9 +16,10 @@
 #' @importFrom scales hue_pal
 #' @importFrom rlang .data
 #'
+#' @param layout The layout algorithm to use from ggraph. Defaults to "fr".
 #' @examples
 #' # Example usage (to be added)
-plot_network <- function(g, layer = "tcr_tcr", color_by_type = TRUE) {
+plot_network <- function(g, layer = "tcr_tcr", color_by_type = TRUE, layout = "fr") {
   if (!requireNamespace("ggraph", quietly = TRUE)) {
     stop("Package 'ggraph' is needed for this function. Please install it.", call. = FALSE)
   }
@@ -36,7 +37,7 @@ plot_network <- function(g, layer = "tcr_tcr", color_by_type = TRUE) {
     plot_g <- igraph::subgraph.edges(g, eids = edges_to_keep, delete.vertices = TRUE)
   }
 
-  p <- ggraph::ggraph(plot_g, layout = "fr") +
+  p <- ggraph::ggraph(plot_g, layout = layout) +
     ggraph::geom_edge_fan(ggplot2::aes(color = .data$type, alpha = .data$weight), width = 0.5) +
     ggraph::theme_graph()
 
