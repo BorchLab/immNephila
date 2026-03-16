@@ -114,11 +114,23 @@
                        "CDR3.aa", "cdr3_b_aa"),
         v_gene    = c("v_gene", "v", "TRBV", "v_call", "v.gene",
                        "Vgene", "v_gene_beta", "v.segm"),
+        cdr3_aa_alpha = c("cdr3_aa_alpha", "CDR3a", "cdr3a",
+                           "CDR3.alpha", "CDR3_alpha",
+                           "junction_aa_alpha", "cdr3_a_aa"),
+        v_gene_alpha  = c("v_gene_alpha", "TRAV", "v_call_alpha",
+                           "v.gene.alpha", "Vgene_alpha"),
+        cdr3_aa_beta  = c("cdr3_aa_beta", "CDR3b_paired", "cdr3b_paired",
+                           "CDR3.beta.paired", "junction_aa_beta",
+                           "cdr3_b_aa_paired"),
+        v_gene_beta   = c("v_gene_beta", "TRBV_paired", "v_call_beta",
+                           "v.gene.beta", "Vgene_beta"),
         d_gene    = c("d_gene", "d", "TRBD", "d_call"),
         j_gene    = c("j_gene", "j", "TRBJ", "j_call"),
         c_gene    = c("c_gene", "c", "TRBC", "c_call"),
         count     = c("count", "counts", "clone_count", "cloneCount",
                        "frequency", "Frequency", "clonotype_count"),
+        umi_alpha = c("umi_alpha", "UMI_alpha", "umi_a", "UMI_a"),
+        umi_beta  = c("umi_beta", "UMI_beta", "umi_b", "UMI_b"),
         sample_id = c("sample_id", "sample.id", "patient",
                        "sample", "donor", "Sample"),
         barcode   = c("barcode", "cell_id", "cell.id")
@@ -126,13 +138,19 @@
 
     current <- colnames(df)
     new_names <- current
+    all_canonicals <- names(col_map)
 
-    for (canonical in names(col_map)) {
+    for (canonical in all_canonicals) {
         # Skip if the canonical name already exists
         if (canonical %in% current) next
         for (alt in col_map[[canonical]]) {
             idx <- which(current == alt)
             if (length(idx) > 0) {
+                # Don't rename if this alternative is itself a canonical name
+                # that exists in the data (e.g., don't rename "v_gene_beta"
+                # to "v_gene" when "v_gene_beta" is its own canonical and
+                # paired-chain columns are present)
+                if (alt %in% all_canonicals && alt %in% current) next
                 new_names[idx[1]] <- canonical
                 break
             }

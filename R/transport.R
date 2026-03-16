@@ -3,6 +3,12 @@
 #' Construct a reference graph from the union of all unique clonotypes
 #' across patients and timepoints.
 #'
+#' When \code{seq_col_alpha} is provided, the graph uses a
+#' \strong{beta-backbone with alpha-modulation} strategy: topology is
+#' defined by beta-chain similarity (cross-patient portable), while
+#' alpha-chain concordance modulates edge weights. This is controlled
+#' by the \code{lambda} parameter.
+#'
 #' @param cohort_data Input repertoire data covering all samples.
 #'
 #'   Accepted formats:
@@ -19,13 +25,23 @@
 #'   (default \code{"TRB"}).
 #' @param group.by Metadata column in single-cell objects to use as
 #'   sample identifier.
-#' @param seq_col Column name for CDR3 sequences.
-#' @param v_col Column name for V gene annotations.
+#' @param seq_col Column name for CDR3 (beta) sequences.
+#' @param v_col Column name for V gene (beta) annotations.
+#' @param seq_col_alpha Column name for CDR3 alpha sequences. When
+#'   non-NULL, enables beta-backbone with alpha-modulation mode.
+#' @param v_col_alpha Column name for V gene alpha annotations.
 #' @param sample_col Column identifying which sample each sequence
 #'   belongs to.
 #' @param count_col Optional column for clonotype counts.
 #' @param method Distance metric (passed to [build_network()]).
-#' @param threshold Distance threshold (passed to [build_network()]).
+#' @param threshold Distance threshold for beta chain (topology).
+#' @param threshold_alpha Distance threshold for alpha chain
+#'   (modulation range). Only used when \code{seq_col_alpha} is provided.
+#' @param lambda Alpha modulation strength. Controls how much alpha-chain
+#'   concordance boosts edge weights: \code{weight = sim_beta * (1 +
+#'   lambda * sim_alpha)}. Default 0.2 (derived from Henderson et al.
+#'   information content: ~4 bits synergy / ~19 bits CDR3beta). Set to
+#'   0 for pure beta-backbone, 1 for equal alpha contribution.
 #' @param weight_mode Edge weighting (passed to [build_network()]).
 #' @param filter_v Logical. V-gene filtering (passed to [build_network()]).
 #' @param verbose Print progress?
@@ -45,16 +61,21 @@ build_reference_graph <- function(cohort_data,
                                   group.by = NULL,
                                   seq_col = "cdr3_aa",
                                   v_col = "v_gene",
+                                  seq_col_alpha = NULL,
+                                  v_col_alpha = NULL,
                                   sample_col = "sample_id",
                                   count_col = NULL,
                                   method = c("normalized_levenshtein",
                                              "levenshtein", "hamming"),
                                   threshold = 0.1,
+                                  threshold_alpha = 0.1,
+                                  lambda = 0.2,
                                   weight_mode = c("binary", "weighted"),
                                   filter_v = TRUE,
                                   verbose = TRUE) {
   method <- match.arg(method)
   weight_mode <- match.arg(weight_mode)
+  paired_ref <- !is.null(seq_col_alpha)
 
   # Extract and standardise input from diverse sources
   if (.needs_extraction(cohort_data)) {
@@ -71,37 +92,185 @@ build_reference_graph <- function(cohort_data,
 
   dt <- data.table::as.data.table(cohort_data)
 
-  # Track which samples contain each sequence
-  if (filter_v) {
+  if (paired_ref) {
+    # ---- Beta-backbone with alpha-modulation ----
+    if (!seq_col_alpha %in% names(dt)) {
+      stop("Column '", seq_col_alpha, "' not found in data.", call. = FALSE)
+    }
+
+    # Node = unique (cdr3_alpha, v_alpha, cdr3_beta, v_beta)
+    group_cols <- c(seq_col, seq_col_alpha)
+    if (filter_v) {
+      group_cols <- c(group_cols, v_col)
+      if (!is.null(v_col_alpha)) group_cols <- c(group_cols, v_col_alpha)
+    }
+
     sample_map <- dt[, list(
       samples = list(unique(get(sample_col))),
       total_count = if (!is.null(count_col)) sum(get(count_col)) else .N
-    ), by = c(seq_col, v_col)]
+    ), by = group_cols]
+
+    # Build beta-backbone network
+    if (verbose) message("Building beta-backbone reference graph...")
+    g <- build_network(
+      sample_map,
+      seq_col = seq_col,
+      v_col = v_col,
+      count_col = "total_count",
+      filter_v = filter_v,
+      weight_mode = "weighted",
+      threshold = threshold,
+      method = method,
+      verbose = verbose
+    )
+
+    # Modulate weights with alpha similarity
+    if (lambda > 0 && igraph::ecount(g) > 0) {
+      if (verbose) message("Modulating edge weights with alpha chain...")
+      g <- .modulate_weights_alpha(
+        g = g,
+        alpha_seqs = sample_map[[seq_col_alpha]],
+        v_genes_alpha = if (filter_v && !is.null(v_col_alpha)) {
+          sample_map[[v_col_alpha]]
+        } else NULL,
+        threshold_alpha = threshold_alpha,
+        lambda = lambda,
+        method = method,
+        filter_v = filter_v
+      )
+    }
+
+    # Override weight_mode to binary if requested (after modulation)
+    if (weight_mode == "binary") {
+      igraph::E(g)$weight <- 1
+    }
+
+    # Add alpha vertex attributes
+    cdr3_beta_in_graph <- igraph::vertex_attr(g, "cdr3_aa")
+    match_idx <- match(cdr3_beta_in_graph, sample_map[[seq_col]])
+    igraph::V(g)$cdr3_aa_alpha <- sample_map[[seq_col_alpha]][match_idx]
+    if (!is.null(v_col_alpha) && v_col_alpha %in% names(sample_map)) {
+      igraph::V(g)$v_gene_alpha <- sample_map[[v_col_alpha]][match_idx]
+    }
+    igraph::V(g)$samples <- sample_map$samples[match_idx]
+
+    # Store reference graph attributes
+    g <- igraph::set_graph_attr(g, "lambda", lambda)
+    g <- igraph::set_graph_attr(g, "threshold_alpha", threshold_alpha)
+    g <- igraph::set_graph_attr(g, "paired_reference", TRUE)
+
   } else {
-    sample_map <- dt[, list(
-      samples = list(unique(get(sample_col))),
-      total_count = if (!is.null(count_col)) sum(get(count_col)) else .N
-    ), by = seq_col]
+    # ---- Single-chain reference (existing behaviour) ----
+
+    # Track which samples contain each sequence
+    if (filter_v) {
+      sample_map <- dt[, list(
+        samples = list(unique(get(sample_col))),
+        total_count = if (!is.null(count_col)) sum(get(count_col)) else .N
+      ), by = c(seq_col, v_col)]
+    } else {
+      sample_map <- dt[, list(
+        samples = list(unique(get(sample_col))),
+        total_count = if (!is.null(count_col)) sum(get(count_col)) else .N
+      ), by = seq_col]
+    }
+
+    # Build network on deduplicated cohort
+    g <- build_network(
+      sample_map,
+      seq_col = seq_col,
+      v_col = v_col,
+      count_col = "total_count",
+      filter_v = filter_v,
+      weight_mode = weight_mode,
+      threshold = threshold,
+      method = method,
+      verbose = verbose
+    )
+
+    # Add samples attribute
+    cdr3_in_graph <- igraph::vertex_attr(g, "cdr3_aa")
+    cdr3_in_map <- sample_map[[seq_col]]
+    match_idx <- match(cdr3_in_graph, cdr3_in_map)
+    igraph::V(g)$samples <- sample_map$samples[match_idx]
   }
 
-  # Build network on deduplicated cohort
-  g <- build_network(
-    sample_map,
-    seq_col = seq_col,
-    v_col = v_col,
-    count_col = "total_count",
-    filter_v = filter_v,
-    weight_mode = weight_mode,
-    threshold = threshold,
+  g
+}
+
+
+#' Modulate beta-backbone edge weights with alpha-chain similarity
+#'
+#' For each edge in the beta-backbone graph, compute alpha-chain
+#' distance and apply the modulation formula:
+#' \code{weight = sim_beta * (1 + lambda * sim_alpha)}
+#'
+#' @param g igraph object (beta-backbone).
+#' @param alpha_seqs Character vector of alpha CDR3 sequences (same order
+#'   as vertices).
+#' @param v_genes_alpha Optional V gene alpha vector.
+#' @param threshold_alpha Alpha distance threshold.
+#' @param lambda Modulation strength.
+#' @param method Distance metric.
+#' @param filter_v Logical.
+#' @return Modified igraph with modulated weights.
+#' @noRd
+.modulate_weights_alpha <- function(g,
+                                     alpha_seqs,
+                                     v_genes_alpha = NULL,
+                                     threshold_alpha = 0.1,
+                                     lambda = 0.2,
+                                     method = "normalized_levenshtein",
+                                     filter_v = TRUE) {
+  el <- igraph::as_data_frame(g, what = "edges")
+  if (nrow(el) == 0) return(g)
+
+  v_names <- igraph::V(g)$name
+  from_idx <- match(as.character(el$from), v_names)
+  to_idx <- match(as.character(el$to), v_names)
+
+  # Compute alpha distances for each edge pair
+  # Build edge list on alpha sequences to batch-compute
+  el_alpha <- build_edge_list(
+    sequences = alpha_seqs,
+    v_genes = v_genes_alpha,
+    filter_v = filter_v && !is.null(v_genes_alpha),
+    threshold = threshold_alpha,
     method = method,
-    verbose = verbose
+    weight_mode = "weighted",
+    return_distances = TRUE
   )
 
-  # Add samples attribute
-  cdr3_in_graph <- igraph::vertex_attr(g, "cdr3_aa")
-  cdr3_in_map <- sample_map[[seq_col]]
-  match_idx <- match(cdr3_in_graph, cdr3_in_map)
-  igraph::V(g)$samples <- sample_map$samples[match_idx]
+  # Create lookup for alpha distances
+  if (nrow(el_alpha) > 0) {
+    # Key: "from_to" with canonical ordering
+    el_alpha$key <- paste(
+      pmin(el_alpha$from, el_alpha$to),
+      pmax(el_alpha$from, el_alpha$to),
+      sep = "_"
+    )
+    alpha_dist_lookup <- stats::setNames(el_alpha$distance, el_alpha$key)
+  } else {
+    alpha_dist_lookup <- stats::setNames(numeric(0), character(0))
+  }
+
+  # Look up alpha distances for each beta edge
+  edge_keys <- paste(pmin(from_idx, to_idx), pmax(from_idx, to_idx), sep = "_")
+  alpha_dists <- alpha_dist_lookup[edge_keys]
+  alpha_dists[is.na(alpha_dists)] <- threshold_alpha  # no alpha edge = max dist
+
+  # Compute alpha similarity
+  sim_alpha <- pmax(0, 1 - alpha_dists / threshold_alpha)
+
+  # Get current beta similarity (the edge weight)
+  sim_beta <- igraph::E(g)$weight
+
+  # Apply modulation: weight = sim_beta * (1 + lambda * sim_alpha)
+  igraph::E(g)$weight <- sim_beta * (1 + lambda * sim_alpha)
+
+  # Store alpha distance as edge attribute
+  igraph::E(g)$distance_alpha <- as.numeric(alpha_dists)
+  igraph::E(g)$sim_alpha <- as.numeric(sim_alpha)
 
   g
 }
@@ -225,9 +394,18 @@ map_repertoire_distribution <- function(patient_data,
     patient_data <- .standardize_colnames(as.data.frame(patient_data))
   }
 
+  # Detect paired reference graph
+  is_paired_ref <- isTRUE(igraph::graph_attr(ref_graph, "paired_reference"))
+
   ref_seqs <- igraph::vertex_attr(ref_graph, "cdr3_aa")
   if (is.null(ref_seqs)) {
-    ref_seqs <- igraph::V(ref_graph)$name
+    # For paired ref, use beta as primary, alpha as secondary match
+    ref_seqs_beta <- igraph::vertex_attr(ref_graph, "cdr3_aa_beta")
+    if (!is.null(ref_seqs_beta)) {
+      ref_seqs <- ref_seqs_beta
+    } else {
+      ref_seqs <- igraph::V(ref_graph)$name
+    }
   }
 
   patient_seqs <- patient_data[[seq_col]]
@@ -654,6 +832,38 @@ transport_features <- function(transport_result,
       max_flow_community = max(abs(comm_flows)),
       flow_concentration = gini_coefficient(abs(comm_flows))
     )
+  }
+
+  # Paired-chain transport decomposition
+  if (!is.null(ref_graph) && igraph::is_igraph(ref_graph)) {
+    dominant_chain <- igraph::E(ref_graph)$dominant_chain
+    if (!is.null(dominant_chain)) {
+      el <- igraph::as_data_frame(ref_graph, what = "edges")
+      v_names <- igraph::V(ref_graph)$name
+      n <- nrow(plan)
+
+      alpha_flow <- 0
+      beta_flow <- 0
+      for (e in seq_len(nrow(el))) {
+        fi <- match(as.character(el$from[e]), v_names)
+        ti <- match(as.character(el$to[e]), v_names)
+        if (!is.na(fi) && !is.na(ti) && fi <= n && ti <= n) {
+          flow <- plan[fi, ti] + plan[ti, fi]
+          if (dominant_chain[e] == "alpha") {
+            alpha_flow <- alpha_flow + flow
+          } else {
+            beta_flow <- beta_flow + flow
+          }
+        }
+      }
+      total_chain_flow <- alpha_flow + beta_flow
+      if (total_chain_flow > 0) {
+        feats <- c(feats,
+          alpha_transport_fraction = alpha_flow / total_chain_flow,
+          beta_transport_fraction = beta_flow / total_chain_flow
+        )
+      }
+    }
   }
 
   feats

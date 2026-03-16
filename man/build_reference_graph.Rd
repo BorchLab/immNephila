@@ -10,10 +10,14 @@ build_reference_graph(
   group.by = NULL,
   seq_col = "cdr3_aa",
   v_col = "v_gene",
+  seq_col_alpha = NULL,
+  v_col_alpha = NULL,
   sample_col = "sample_id",
   count_col = NULL,
   method = c("normalized_levenshtein", "levenshtein", "hamming"),
   threshold = 0.1,
+  threshold_alpha = 0.1,
+  lambda = 0.2,
   weight_mode = c("binary", "weighted"),
   filter_v = TRUE,
   verbose = TRUE
@@ -39,9 +43,14 @@ from list element names.
 \item{group.by}{Metadata column in single-cell objects to use as
 sample identifier.}
 
-\item{seq_col}{Column name for CDR3 sequences.}
+\item{seq_col}{Column name for CDR3 (beta) sequences.}
 
-\item{v_col}{Column name for V gene annotations.}
+\item{v_col}{Column name for V gene (beta) annotations.}
+
+\item{seq_col_alpha}{Column name for CDR3 alpha sequences. When
+non-NULL, enables beta-backbone with alpha-modulation mode.}
+
+\item{v_col_alpha}{Column name for V gene alpha annotations.}
 
 \item{sample_col}{Column identifying which sample each sequence
 belongs to.}
@@ -50,7 +59,16 @@ belongs to.}
 
 \item{method}{Distance metric (passed to \code{\link[=build_network]{build_network()}}).}
 
-\item{threshold}{Distance threshold (passed to \code{\link[=build_network]{build_network()}}).}
+\item{threshold}{Distance threshold for beta chain (topology).}
+
+\item{threshold_alpha}{Distance threshold for alpha chain
+(modulation range). Only used when \code{seq_col_alpha} is provided.}
+
+\item{lambda}{Alpha modulation strength. Controls how much alpha-chain
+concordance boosts edge weights: \code{weight = sim_beta * (1 +
+  lambda * sim_alpha)}. Default 0.2 (derived from Henderson et al.
+information content: ~4 bits synergy / ~19 bits CDR3beta). Set to
+0 for pure beta-backbone, 1 for equal alpha contribution.}
 
 \item{weight_mode}{Edge weighting (passed to \code{\link[=build_network]{build_network()}}).}
 
@@ -66,6 +84,13 @@ each clonotype.
 \description{
 Construct a reference graph from the union of all unique clonotypes
 across patients and timepoints.
+}
+\details{
+When \code{seq_col_alpha} is provided, the graph uses a
+\strong{beta-backbone with alpha-modulation} strategy: topology is
+defined by beta-chain similarity (cross-patient portable), while
+alpha-chain concordance modulates edge weights. This is controlled
+by the \code{lambda} parameter.
 }
 \examples{
 data(nephila_example)

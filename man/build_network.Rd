@@ -23,7 +23,11 @@ build_network(
   gap_open = -10,
   gap_extend = -1,
   self_loops = FALSE,
-  verbose = TRUE
+  verbose = TRUE,
+  chain_mode = c("single", "paired"),
+  edge_rule = c("union", "intersection", "both"),
+  dual_alpha = c("min_distance", "dominant"),
+  umi_col = NULL
 )
 }
 \arguments{
@@ -52,9 +56,13 @@ when \code{data} is a data.frame.}
 sample identifier (e.g. \code{"orig.ident"}). Ignored for data.frame
 input. The extracted column is mapped to the \code{sample_id} column.}
 
-\item{seq_col}{Column name for CDR3 amino acid sequences (character).}
+\item{seq_col}{Column name(s) for CDR3 amino acid sequences. A single
+string for single-chain mode. For paired mode, a length-2 character
+vector: \code{c("cdr3_aa_alpha", "cdr3_aa_beta")}.}
 
-\item{v_col}{Column name for V gene annotations (character).}
+\item{v_col}{Column name(s) for V gene annotations. A single string
+for single-chain mode. For paired mode, a length-2 character vector:
+\code{c("v_gene_alpha", "v_gene_beta")}.}
 
 \item{j_col}{Column name for J gene annotations (character). Required
 when \code{filter_j = TRUE}.}
@@ -75,11 +83,9 @@ sharing the same J gene. Default FALSE.}
 presence/absence) or \code{"weighted"} (continuous weights = 1 -
 normalised distance).}
 
-\item{threshold}{Distance threshold for edge inclusion. For normalised
-metrics, on [0, 1] scale (default 0.1). Sequences with distance
-<= threshold are connected. For raw metrics (e.g. \code{"levenshtein"}
-with \code{normalize = "none"}), use an absolute integer cutoff
-(e.g. 2).}
+\item{threshold}{Distance threshold for edge inclusion. A single numeric
+value (applied to all chains) or a named vector
+\code{c(alpha = 0.1, beta = 0.1)} for paired mode.}
 
 \item{method}{Distance metric passed to \code{immApex::buildNetwork()}.
 One of:
@@ -117,20 +123,45 @@ with amino acid row/column names. Ignored for edit-distance metrics.}
 \item{self_loops}{Logical. Include self-loops? Default FALSE.}
 
 \item{verbose}{Logical. Print progress messages? Default TRUE.}
+
+\item{chain_mode}{Chain mode: \code{"single"} (default, backward
+compatible) or \code{"paired"} (dual alpha+beta chain network).}
+
+\item{edge_rule}{For paired mode: how to combine per-chain edges.
+\code{"union"} (edge if either chain similar, default),
+\code{"intersection"} (edge only if both chains similar), or
+\code{"both"} (same as union, tags which chain(s) contributed).}
+
+\item{dual_alpha}{Strategy for handling dual-alpha T cells (two alpha
+chains per clonotype, semicolon-delimited). \code{"min_distance"}
+(default) uses minimum distance across all alpha pairings.
+\code{"dominant"} selects the alpha with highest UMI count.}
+
+\item{umi_col}{Optional column name for alpha UMI counts when
+\code{dual_alpha = "dominant"}. Expected to contain semicolon-
+delimited values for dual-alpha cells.}
 }
 \value{
-An \code{igraph} object with vertex attributes (\code{name},
-\code{cdr3_aa}, \code{v_gene}, \code{count}, \code{seq_length}),
-edge attributes (\code{distance}, \code{weight}, \code{method}), and
-graph attributes (\code{weight_mode}, \code{threshold}, \code{method},
-\code{n_input_sequences}, \code{filter_v}, \code{build_date},
-\code{immNephila_version}).
+An \code{igraph} object. In single-chain mode: vertex attributes
+(\code{name}, \code{cdr3_aa}, \code{v_gene}, \code{count},
+\code{seq_length}), edge attributes (\code{distance}, \code{weight}).
+In paired mode: vertex attributes include \code{cdr3_aa_alpha},
+\code{v_gene_alpha}, \code{cdr3_aa_beta}, \code{v_gene_beta}; edge
+attributes include \code{distance_alpha}, \code{distance_beta},
+\code{weight}, \code{dominant_chain}.
 }
 \description{
 Constructs a TCR/BCR sequence-similarity network as an igraph object.
 Edges connect sequences whose pairwise distance is within a specified
 threshold, with optional V-gene and J-gene partitioning for
 computational efficiency.
+}
+\details{
+When \code{chain_mode = "paired"}, both alpha and beta CDR3 columns
+must be present. Edges are computed independently for each chain and
+combined according to \code{edge_rule}. Each edge carries per-chain
+distances and a \code{dominant_chain} attribute indicating which chain
+drove the connection.
 }
 \examples{
 data(nephila_example)

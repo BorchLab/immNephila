@@ -312,6 +312,16 @@ multires_paga_features <- function(graph,
       mean_community_clustering = mean(clust_within, na.rm = TRUE)
     )
 
+    # --- Paired-chain features ---
+    is_paired <- identical(igraph::graph_attr(graph, "chain_mode"), "paired")
+    dominant_chain <- igraph::E(graph)$dominant_chain
+    if (is_paired && !is.null(dominant_chain)) {
+      paired_feats <- .compute_paired_chain_features(
+        graph, comm$membership, from_comm, to_comm, dominant_chain
+      )
+      features <- c(features, paired_feats)
+    }
+
     levels[[paste0("resolution_", res)]] <- list(
       communities = comm,
       paga_graph = pg,
@@ -485,4 +495,108 @@ hierarchical_consistency <- function(...,
     }
   }
   vi
+}
+
+
+#' Compute paired-chain features for PAGA
+#'
+#' Per-community features quantifying alpha vs beta chain dominance.
+#'
+#' @param graph igraph with \code{dominant_chain} edge attribute.
+#' @param membership Community assignments.
+#' @param from_comm Community of edge source nodes.
+#' @param to_comm Community of edge target nodes.
+#' @param dominant_chain Character vector of dominant chain per edge.
+#' @return Named numeric vector of paired-chain features.
+#' @noRd
+.compute_paired_chain_features <- function(graph, membership,
+                                            from_comm, to_comm,
+                                            dominant_chain) {
+  comm_ids <- sort(unique(membership))
+  k <- length(comm_ids)
+
+  # Per-community alpha fraction of intra-community edges
+  alpha_fracs <- numeric(k)
+  names(alpha_fracs) <- comm_ids
+
+  for (ci in seq_along(comm_ids)) {
+    cid <- comm_ids[ci]
+    intra <- which(from_comm == cid & to_comm == cid)
+    if (length(intra) == 0) {
+      alpha_fracs[ci] <- NA_real_
+      next
+    }
+    alpha_fracs[ci] <- mean(dominant_chain[intra] == "alpha")
+  }
+
+  # Global alpha fraction
+  global_alpha_frac <- mean(dominant_chain == "alpha", na.rm = TRUE)
+
+  # Chain dominance entropy: Shannon entropy of (alpha_frac, 1-alpha_frac)
+  # per community, then average
+  chain_entropies <- vapply(alpha_fracs, function(af) {
+    if (is.na(af)) return(0)
+    p <- c(af, 1 - af)
+    p <- p[p > 0]
+    -sum(p * log2(p))
+  }, numeric(1))
+  chain_dominance_entropy <- mean(chain_entropies, na.rm = TRUE)
+
+  # Cross-chain communities: communities with balanced contribution
+  # (neither alpha nor beta > 70%)
+  valid_fracs <- alpha_fracs[!is.na(alpha_fracs)]
+  cross_chain_communities <- sum(valid_fracs >= 0.3 & valid_fracs <= 0.7)
+
+  c(
+    alpha_fraction = global_alpha_frac,
+    chain_dominance_entropy = chain_dominance_entropy,
+    cross_chain_communities = cross_chain_communities
+  )
+}
+
+
+#' Chain-partition consistency
+#'
+#' Partition edges by dominant chain, run community detection on each
+#' subset independently, compare the resulting partitions via ARI.
+#'
+#' @param graph igraph with \code{dominant_chain} edge attribute.
+#' @param method Community detection method.
+#' @param resolution Resolution parameter.
+#' @param objective Leiden objective.
+#'
+#' @return Scalar ARI value comparing alpha-edge and beta-edge partitions.
+#' @export
+chain_partition_consistency <- function(graph,
+                                        method = c("leiden", "louvain"),
+                                        resolution = 1.0,
+                                        objective = c("cpm", "modularity")) {
+  method <- match.arg(method)
+  objective <- match.arg(objective)
+
+  dominant_chain <- igraph::E(graph)$dominant_chain
+  if (is.null(dominant_chain)) {
+    stop("Graph does not have 'dominant_chain' edge attribute. ",
+         "Use a paired-chain network.", call. = FALSE)
+  }
+
+  # Create alpha-only and beta-only subgraphs
+  alpha_edges <- which(dominant_chain == "alpha")
+  beta_edges <- which(dominant_chain == "beta")
+
+  if (length(alpha_edges) == 0 || length(beta_edges) == 0) {
+    return(NA_real_)
+  }
+
+  g_alpha <- igraph::subgraph_from_edges(graph, alpha_edges, delete.vertices = FALSE)
+  g_beta  <- igraph::subgraph_from_edges(graph, beta_edges, delete.vertices = FALSE)
+
+  comm_alpha <- detect_communities(g_alpha, method = method,
+                                    resolution = resolution,
+                                    objective = objective)
+  comm_beta  <- detect_communities(g_beta, method = method,
+                                    resolution = resolution,
+                                    objective = objective)
+
+  .adjusted_rand_index(comm_alpha$membership, comm_beta$membership)
 }

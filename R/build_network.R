@@ -5,6 +5,12 @@
 #' threshold, with optional V-gene and J-gene partitioning for
 #' computational efficiency.
 #'
+#' When \code{chain_mode = "paired"}, both alpha and beta CDR3 columns
+#' must be present. Edges are computed independently for each chain and
+#' combined according to \code{edge_rule}. Each edge carries per-chain
+#' distances and a \code{dominant_chain} attribute indicating which chain
+#' drove the connection.
+#'
 #' @param data Input repertoire data.
 #'
 #'   Accepted formats:
@@ -27,8 +33,12 @@
 #' @param group.by Metadata column in single-cell objects to use as
 #'   sample identifier (e.g. \code{"orig.ident"}). Ignored for data.frame
 #'   input. The extracted column is mapped to the \code{sample_id} column.
-#' @param seq_col Column name for CDR3 amino acid sequences (character).
-#' @param v_col Column name for V gene annotations (character).
+#' @param seq_col Column name(s) for CDR3 amino acid sequences. A single
+#'   string for single-chain mode. For paired mode, a length-2 character
+#'   vector: \code{c("cdr3_aa_alpha", "cdr3_aa_beta")}.
+#' @param v_col Column name(s) for V gene annotations. A single string
+#'   for single-chain mode. For paired mode, a length-2 character vector:
+#'   \code{c("v_gene_alpha", "v_gene_beta")}.
 #' @param j_col Column name for J gene annotations (character). Required
 #'   when \code{filter_j = TRUE}.
 #' @param id_col Optional column name for unique clonotype identifiers. If
@@ -42,11 +52,9 @@
 #' @param weight_mode Edge weighting strategy: \code{"binary"} (unweighted,
 #'   presence/absence) or \code{"weighted"} (continuous weights = 1 -
 #'   normalised distance).
-#' @param threshold Distance threshold for edge inclusion. For normalised
-#'   metrics, on \[0, 1\] scale (default 0.1). Sequences with distance
-#'   <= threshold are connected. For raw metrics (e.g. \code{"levenshtein"}
-#'   with \code{normalize = "none"}), use an absolute integer cutoff
-#'   (e.g. 2).
+#' @param threshold Distance threshold for edge inclusion. A single numeric
+#'   value (applied to all chains) or a named vector
+#'   \code{c(alpha = 0.1, beta = 0.1)} for paired mode.
 #' @param method Distance metric passed to \code{immApex::buildNetwork()}.
 #'   One of:
 #'   \itemize{
@@ -77,13 +85,27 @@
 #'   (default \code{-1}). Ignored for edit-distance metrics.
 #' @param self_loops Logical. Include self-loops? Default FALSE.
 #' @param verbose Logical. Print progress messages? Default TRUE.
+#' @param chain_mode Chain mode: \code{"single"} (default, backward
+#'   compatible) or \code{"paired"} (dual alpha+beta chain network).
+#' @param edge_rule For paired mode: how to combine per-chain edges.
+#'   \code{"union"} (edge if either chain similar, default),
+#'   \code{"intersection"} (edge only if both chains similar), or
+#'   \code{"both"} (same as union, tags which chain(s) contributed).
+#' @param dual_alpha Strategy for handling dual-alpha T cells (two alpha
+#'   chains per clonotype, semicolon-delimited). \code{"min_distance"}
+#'   (default) uses minimum distance across all alpha pairings.
+#'   \code{"dominant"} selects the alpha with highest UMI count.
+#' @param umi_col Optional column name for alpha UMI counts when
+#'   \code{dual_alpha = "dominant"}. Expected to contain semicolon-
+#'   delimited values for dual-alpha cells.
 #'
-#' @return An \code{igraph} object with vertex attributes (\code{name},
-#'   \code{cdr3_aa}, \code{v_gene}, \code{count}, \code{seq_length}),
-#'   edge attributes (\code{distance}, \code{weight}, \code{method}), and
-#'   graph attributes (\code{weight_mode}, \code{threshold}, \code{method},
-#'   \code{n_input_sequences}, \code{filter_v}, \code{build_date},
-#'   \code{immNephila_version}).
+#' @return An \code{igraph} object. In single-chain mode: vertex attributes
+#'   (\code{name}, \code{cdr3_aa}, \code{v_gene}, \code{count},
+#'   \code{seq_length}), edge attributes (\code{distance}, \code{weight}).
+#'   In paired mode: vertex attributes include \code{cdr3_aa_alpha},
+#'   \code{v_gene_alpha}, \code{cdr3_aa_beta}, \code{v_gene_beta}; edge
+#'   attributes include \code{distance_alpha}, \code{distance_beta},
+#'   \code{weight}, \code{dominant_chain}.
 #'
 #' @export
 #'
@@ -112,9 +134,49 @@ build_network <- function(data,
                           gap_open = -10,
                           gap_extend = -1,
                           self_loops = FALSE,
-                          verbose = TRUE) {
+                          verbose = TRUE,
+                          chain_mode = c("single", "paired"),
+                          edge_rule = c("union", "intersection", "both"),
+                          dual_alpha = c("min_distance", "dominant"),
+                          umi_col = NULL) {
   weight_mode <- match.arg(weight_mode)
   method <- match.arg(method)
+  chain_mode <- match.arg(chain_mode)
+  edge_rule <- match.arg(edge_rule)
+  dual_alpha <- match.arg(dual_alpha)
+
+  # --- Paired mode: resolve seq_col/v_col to per-chain columns ---
+  if (chain_mode == "paired") {
+    if (length(seq_col) == 2) {
+      seq_col_alpha <- seq_col[1]
+      seq_col_beta  <- seq_col[2]
+    } else if (length(seq_col) == 1) {
+      # Auto-detect: assume default paired column names
+      seq_col_alpha <- "cdr3_aa_alpha"
+      seq_col_beta  <- "cdr3_aa_beta"
+    } else {
+      stop("seq_col must be length 1 or 2 for paired mode.", call. = FALSE)
+    }
+    if (length(v_col) == 2) {
+      v_col_alpha <- v_col[1]
+      v_col_beta  <- v_col[2]
+    } else if (length(v_col) == 1) {
+      v_col_alpha <- "v_gene_alpha"
+      v_col_beta  <- "v_gene_beta"
+    } else {
+      stop("v_col must be length 1 or 2 for paired mode.", call. = FALSE)
+    }
+    # Normalise threshold to named vector
+    if (is.null(names(threshold))) {
+      threshold <- c(alpha = threshold[1],
+                     beta  = if (length(threshold) >= 2) threshold[2]
+                             else threshold[1])
+    }
+    if (!all(c("alpha", "beta") %in% names(threshold))) {
+      stop("threshold must be named c(alpha = ..., beta = ...) ",
+           "for paired mode.", call. = FALSE)
+    }
+  }
 
   # Extract and standardise input from diverse sources
   if (.needs_extraction(data)) {
@@ -128,9 +190,19 @@ build_network <- function(data,
          call. = FALSE)
   }
 
-  dt <- validate_input(data, seq_col = seq_col, v_col = v_col,
-                        id_col = id_col, count_col = count_col,
-                        filter_v = filter_v)
+  # --- Validation ---
+  if (chain_mode == "paired") {
+    all_seq_cols <- c(seq_col_alpha, seq_col_beta)
+    all_v_cols <- c(v_col_alpha, v_col_beta)
+    dt <- validate_input(data, seq_col = all_seq_cols, v_col = all_v_cols,
+                          id_col = id_col, count_col = count_col,
+                          filter_v = filter_v)
+  } else {
+    dt <- validate_input(data, seq_col = seq_col, v_col = v_col,
+                          id_col = id_col, count_col = count_col,
+                          filter_v = filter_v)
+  }
+
   # Validate J-gene column if filtering
   if (filter_j && !j_col %in% names(dt)) {
     stop("Column '", j_col, "' not found in data. ",
@@ -139,90 +211,191 @@ build_network <- function(data,
 
   n_input <- nrow(dt)
 
-  # Deduplicate: collapse identical seq + v_gene (+ j_gene), sum counts
-  group_cols <- seq_col
-  if (filter_v) group_cols <- c(group_cols, v_col)
-  if (filter_j) group_cols <- c(group_cols, j_col)
+  # ===================================================================
+  # PAIRED-CHAIN MODE
+  # ===================================================================
+  if (chain_mode == "paired") {
+    # Deduplicate by both chains
+    group_cols <- c(seq_col_alpha, seq_col_beta)
+    if (filter_v) group_cols <- c(group_cols, v_col_alpha, v_col_beta)
+    if (filter_j) group_cols <- c(group_cols, j_col)
 
-  if (!is.null(count_col)) {
-    dt_dedup <- dt[, list(count = sum(get(count_col))), by = group_cols]
-  } else {
-    dt_dedup <- dt[, list(count = .N), by = group_cols]
-  }
-
-  seqs <- dt_dedup[[seq_col]]
-  n_seqs <- length(seqs)
-
-  # Hamming requires equal length
-  if (method == "hamming") {
-    lens <- nchar(seqs)
-    if (length(unique(lens)) > 1) {
-      stop("method = 'hamming' requires all sequences to have equal ",
-           "length. Found lengths: ",
-           paste(sort(unique(lens)), collapse = ", "), call. = FALSE)
+    if (!is.null(count_col)) {
+      dt_dedup <- dt[, list(count = sum(get(count_col))), by = group_cols]
+    } else {
+      dt_dedup <- dt[, list(count = .N), by = group_cols]
     }
+
+    n_seqs <- nrow(dt_dedup)
+
+    if (verbose) {
+      message("Building paired-chain network: ", n_seqs,
+              " unique clonotype pairs (", n_input, " input rows)")
+    }
+
+    # Get per-chain sequences and v genes
+    seqs_alpha <- dt_dedup[[seq_col_alpha]]
+    seqs_beta  <- dt_dedup[[seq_col_beta]]
+    v_alpha <- if (filter_v) dt_dedup[[v_col_alpha]] else NULL
+    v_beta  <- if (filter_v) dt_dedup[[v_col_beta]]  else NULL
+    umi_alpha_vec <- if (!is.null(umi_col) && umi_col %in% names(dt_dedup)) {
+      dt_dedup[[umi_col]]
+    } else {
+      NULL
+    }
+
+    el <- .build_paired_edge_list(
+      sequences_alpha = seqs_alpha,
+      sequences_beta = seqs_beta,
+      v_genes_alpha = v_alpha,
+      v_genes_beta = v_beta,
+      threshold = threshold,
+      edge_rule = edge_rule,
+      dual_alpha = dual_alpha,
+      umi_alpha = umi_alpha_vec,
+      method = method,
+      normalize = normalize,
+      dist_mat = dist_mat,
+      gap_open = gap_open,
+      gap_extend = gap_extend,
+      filter_v = filter_v,
+      filter_j = filter_j,
+      weight_mode = weight_mode,
+      self_loops = self_loops
+    )
+
+    # Build vertex data for paired mode
+    vertex_data <- data.table::data.table(
+      name = as.character(seq_len(n_seqs)),
+      cdr3_aa_alpha = seqs_alpha,
+      cdr3_aa_beta = seqs_beta,
+      count = dt_dedup[["count"]],
+      seq_length_alpha = nchar(gsub(";.*", "", seqs_alpha)),
+      seq_length_beta = nchar(seqs_beta)
+    )
+    if (filter_v) {
+      vertex_data[["v_gene_alpha"]] <- dt_dedup[[v_col_alpha]]
+      vertex_data[["v_gene_beta"]]  <- dt_dedup[[v_col_beta]]
+    }
+    if (filter_j) {
+      vertex_data[["j_gene"]] <- dt_dedup[[j_col]]
+    }
+
+    # Set IDs
+    if (!is.null(id_col)) {
+      id_map <- dt[, list(id = get(id_col)[1]), by = group_cols]
+      vertex_data[["name"]] <- as.character(id_map[["id"]])
+    }
+
+    g <- as_network(el, vertex_data = vertex_data, weight_mode = weight_mode)
+
+    # Graph attributes
+    g <- igraph::set_graph_attr(g, "weight_mode", weight_mode)
+    g <- igraph::set_graph_attr(g, "threshold_alpha", threshold[["alpha"]])
+    g <- igraph::set_graph_attr(g, "threshold_beta", threshold[["beta"]])
+    g <- igraph::set_graph_attr(g, "threshold", threshold)
+    g <- igraph::set_graph_attr(g, "method", method)
+    g <- igraph::set_graph_attr(g, "n_input_sequences", n_input)
+    g <- igraph::set_graph_attr(g, "filter_v", filter_v)
+    g <- igraph::set_graph_attr(g, "filter_j", filter_j)
+    g <- igraph::set_graph_attr(g, "chain_mode", "paired")
+    g <- igraph::set_graph_attr(g, "edge_rule", edge_rule)
+    g <- igraph::set_graph_attr(g, "dual_alpha", dual_alpha)
+    g <- igraph::set_graph_attr(g, "build_date", as.character(Sys.Date()))
+    g <- igraph::set_graph_attr(g, "immNephila_version",
+                                 as.character(packageVersion("immNephila")))
+
+  } else {
+    # ===================================================================
+    # SINGLE-CHAIN MODE (existing behaviour, unchanged)
+    # ===================================================================
+
+    # Deduplicate: collapse identical seq + v_gene (+ j_gene), sum counts
+    group_cols <- seq_col
+    if (filter_v) group_cols <- c(group_cols, v_col)
+    if (filter_j) group_cols <- c(group_cols, j_col)
+
+    if (!is.null(count_col)) {
+      dt_dedup <- dt[, list(count = sum(get(count_col))), by = group_cols]
+    } else {
+      dt_dedup <- dt[, list(count = .N), by = group_cols]
+    }
+
+    seqs <- dt_dedup[[seq_col]]
+    n_seqs <- length(seqs)
+
+    # Hamming requires equal length
+    if (method == "hamming") {
+      lens <- nchar(seqs)
+      if (length(unique(lens)) > 1) {
+        stop("method = 'hamming' requires all sequences to have equal ",
+             "length. Found lengths: ",
+             paste(sort(unique(lens)), collapse = ", "), call. = FALSE)
+      }
+    }
+
+    if (verbose) {
+      message("Building network: ", n_seqs, " unique sequences ",
+              "(", n_input, " input rows)")
+    }
+
+    # Build edge list
+    v_genes_vec <- if (filter_v) dt_dedup[[v_col]] else NULL
+    j_genes_vec <- if (filter_j) dt_dedup[[j_col]] else NULL
+
+    el <- build_edge_list(
+      sequences = seqs,
+      v_genes = v_genes_vec,
+      j_genes = j_genes_vec,
+      filter_v = filter_v,
+      filter_j = filter_j,
+      threshold = threshold,
+      method = method,
+      normalize = normalize,
+      dist_mat = dist_mat,
+      gap_open = gap_open,
+      gap_extend = gap_extend,
+      weight_mode = weight_mode,
+      self_loops = self_loops
+    )
+
+    # Construct vertex data
+    vertex_data <- data.table::data.table(
+      name = as.character(seq_len(n_seqs)),
+      cdr3_aa = seqs,
+      count = dt_dedup[["count"]],
+      seq_length = nchar(seqs)
+    )
+    if (filter_v) {
+      vertex_data[["v_gene"]] <- dt_dedup[[v_col]]
+    }
+    if (filter_j) {
+      vertex_data[["j_gene"]] <- dt_dedup[[j_col]]
+    }
+
+    # Set IDs
+    if (!is.null(id_col)) {
+      # use first id for each deduplicated sequence
+      id_map <- dt[, list(id = get(id_col)[1]), by = group_cols]
+      vertex_data[["name"]] <- as.character(id_map[["id"]])
+    }
+
+    g <- as_network(el, vertex_data = vertex_data, weight_mode = weight_mode)
+
+    # Set graph attributes
+    g <- igraph::set_graph_attr(g, "weight_mode", weight_mode)
+    g <- igraph::set_graph_attr(g, "threshold", threshold)
+    g <- igraph::set_graph_attr(g, "method", method)
+    g <- igraph::set_graph_attr(g, "n_input_sequences", n_input)
+    g <- igraph::set_graph_attr(g, "filter_v", filter_v)
+    g <- igraph::set_graph_attr(g, "filter_j", filter_j)
+    g <- igraph::set_graph_attr(g, "chain_mode", "single")
+    g <- igraph::set_graph_attr(g, "build_date", as.character(Sys.Date()))
+    g <- igraph::set_graph_attr(g, "immNephila_version",
+                                 as.character(packageVersion("immNephila")))
   }
 
-  if (verbose) {
-    message("Building network: ", n_seqs, " unique sequences ",
-            "(", n_input, " input rows)")
-  }
-
-  # Build edge list
-  v_genes_vec <- if (filter_v) dt_dedup[[v_col]] else NULL
-  j_genes_vec <- if (filter_j) dt_dedup[[j_col]] else NULL
-
-  el <- build_edge_list(
-    sequences = seqs,
-    v_genes = v_genes_vec,
-    j_genes = j_genes_vec,
-    filter_v = filter_v,
-    filter_j = filter_j,
-    threshold = threshold,
-    method = method,
-    normalize = normalize,
-    dist_mat = dist_mat,
-    gap_open = gap_open,
-    gap_extend = gap_extend,
-    weight_mode = weight_mode,
-    self_loops = self_loops
-  )
-
-  # Construct vertex data
-  vertex_data <- data.table(
-    name = as.character(seq_len(n_seqs)),
-    cdr3_aa = seqs,
-    count = dt_dedup[["count"]],
-    seq_length = nchar(seqs)
-  )
-  if (filter_v) {
-    vertex_data[["v_gene"]] <- dt_dedup[[v_col]]
-  }
-  if (filter_j) {
-    vertex_data[["j_gene"]] <- dt_dedup[[j_col]]
-  }
-
-  # Set IDs
-  if (!is.null(id_col)) {
-    # use first id for each deduplicated sequence
-    id_map <- dt[, list(id = get(id_col)[1]), by = group_cols]
-    vertex_data[["name"]] <- as.character(id_map[["id"]])
-  }
-
-  g <- as_network(el, vertex_data = vertex_data, weight_mode = weight_mode)
-
-  # Set graph attributes
-  g <- igraph::set_graph_attr(g, "weight_mode", weight_mode)
-  g <- igraph::set_graph_attr(g, "threshold", threshold)
-  g <- igraph::set_graph_attr(g, "method", method)
-  g <- igraph::set_graph_attr(g, "n_input_sequences", n_input)
-  g <- igraph::set_graph_attr(g, "filter_v", filter_v)
-  g <- igraph::set_graph_attr(g, "filter_j", filter_j)
-  g <- igraph::set_graph_attr(g, "build_date", as.character(Sys.Date()))
-  g <- igraph::set_graph_attr(g, "immNephila_version",
-                               as.character(packageVersion("immNephila")))
-
-  # Warnings
+  # Warnings (shared)
   n_edges <- igraph::ecount(g)
   n_singletons <- sum(igraph::degree(g) == 0)
   if (n_singletons > n_seqs * 0.5) {
@@ -418,6 +591,324 @@ build_edge_list <- function(sequences,
   }
 
   edges
+}
+
+
+#' Build paired-chain edge list
+#'
+#' Computes edges for paired (alpha, beta) chain mode. Calls
+#' \code{build_edge_list()} independently for each chain, then merges
+#' results according to the specified edge rule.
+#'
+#' @param sequences_alpha Character vector of CDR3 alpha sequences.
+#' @param sequences_beta Character vector of CDR3 beta sequences.
+#' @param v_genes_alpha Character vector of V gene alpha annotations (or NULL).
+#' @param v_genes_beta Character vector of V gene beta annotations (or NULL).
+#' @param threshold Named numeric vector with elements \code{alpha} and
+#'   \code{beta}.
+#' @param edge_rule One of \code{"union"}, \code{"intersection"}, or
+#'   \code{"both"}.
+#' @param dual_alpha Strategy for dual-alpha chains: \code{"min_distance"}
+#'   or \code{"dominant"}.
+#' @param umi_alpha Optional numeric vector of alpha UMI counts (for
+#'   \code{dual_alpha = "dominant"}).
+#' @param method Distance metric.
+#' @param normalize Normalisation strategy.
+#' @param dist_mat Substitution matrix.
+#' @param gap_open Gap opening penalty.
+#' @param gap_extend Gap extension penalty.
+#' @param filter_v Logical.
+#' @param filter_j Logical.
+#' @param j_genes_alpha J gene alpha vector (or NULL).
+#' @param j_genes_beta J gene beta vector (or NULL).
+#' @param weight_mode \code{"binary"} or \code{"weighted"}.
+#' @param self_loops Logical.
+#'
+#' @return A data.table with columns: \code{from}, \code{to},
+#'   \code{distance_alpha}, \code{distance_beta}, \code{weight},
+#'   \code{dominant_chain}.
+#' @noRd
+.build_paired_edge_list <- function(sequences_alpha,
+                                     sequences_beta,
+                                     v_genes_alpha = NULL,
+                                     v_genes_beta = NULL,
+                                     threshold = c(alpha = 0.1, beta = 0.1),
+                                     edge_rule = "union",
+                                     dual_alpha = "min_distance",
+                                     umi_alpha = NULL,
+                                     method = "normalized_levenshtein",
+                                     normalize = NULL,
+                                     dist_mat = NULL,
+                                     gap_open = -10,
+                                     gap_extend = -1,
+                                     filter_v = TRUE,
+                                     filter_j = FALSE,
+                                     j_genes_alpha = NULL,
+                                     j_genes_beta = NULL,
+                                     weight_mode = "weighted",
+                                     self_loops = FALSE) {
+
+  tau_alpha <- threshold[["alpha"]]
+  tau_beta  <- threshold[["beta"]]
+
+  # --- Handle dual-alpha pre-processing ---
+  # Dual-alpha sequences contain semicolons (e.g., "CAVDAGN;CAGTSSG")
+  has_dual <- grepl(";", sequences_alpha, fixed = TRUE)
+
+  if (any(has_dual) && dual_alpha == "dominant") {
+    # Select alpha chain with highest UMI; fallback to first if no UMI
+    sequences_alpha <- vapply(seq_along(sequences_alpha), function(i) {
+      if (!has_dual[i]) return(sequences_alpha[i])
+      parts <- strsplit(sequences_alpha[i], ";", fixed = TRUE)[[1]]
+      if (!is.null(umi_alpha)) {
+        umi_parts <- as.numeric(strsplit(as.character(umi_alpha[i]),
+                                         ";", fixed = TRUE)[[1]])
+        parts[which.max(umi_parts)]
+      } else {
+        parts[1]
+      }
+    }, character(1))
+    has_dual <- rep(FALSE, length(sequences_alpha))
+    # Also resolve dual v_genes if present
+    if (!is.null(v_genes_alpha)) {
+      v_genes_alpha <- vapply(seq_along(v_genes_alpha), function(i) {
+        if (!grepl(";", v_genes_alpha[i], fixed = TRUE)) {
+          return(v_genes_alpha[i])
+        }
+        strsplit(v_genes_alpha[i], ";", fixed = TRUE)[[1]][1]
+      }, character(1))
+    }
+  }
+
+  # --- Compute beta edges ---
+  el_beta <- build_edge_list(
+    sequences = sequences_beta,
+    v_genes = v_genes_beta,
+    j_genes = j_genes_beta,
+    filter_v = filter_v,
+    filter_j = filter_j,
+    threshold = tau_beta,
+    method = method,
+    normalize = normalize,
+    dist_mat = dist_mat,
+    gap_open = gap_open,
+    gap_extend = gap_extend,
+    weight_mode = "weighted",
+    self_loops = self_loops,
+    return_distances = TRUE
+  )
+
+  # --- Compute alpha edges ---
+  if (any(has_dual) && dual_alpha == "min_distance") {
+    el_alpha <- .build_dual_alpha_edge_list(
+      sequences_alpha = sequences_alpha,
+      v_genes_alpha = v_genes_alpha,
+      tau_alpha = tau_alpha,
+      method = method,
+      normalize = normalize,
+      dist_mat = dist_mat,
+      gap_open = gap_open,
+      gap_extend = gap_extend,
+      filter_v = filter_v,
+      self_loops = self_loops
+    )
+  } else {
+    el_alpha <- build_edge_list(
+      sequences = sequences_alpha,
+      v_genes = v_genes_alpha,
+      j_genes = j_genes_alpha,
+      filter_v = filter_v,
+      filter_j = filter_j,
+      threshold = tau_alpha,
+      method = method,
+      normalize = normalize,
+      dist_mat = dist_mat,
+      gap_open = gap_open,
+      gap_extend = gap_extend,
+      weight_mode = "weighted",
+      self_loops = self_loops,
+      return_distances = TRUE
+    )
+  }
+
+  # --- Rename distance columns ---
+  if (nrow(el_beta) > 0) {
+    data.table::setnames(el_beta, "distance", "distance_beta")
+    data.table::setnames(el_beta, "weight", "weight_beta")
+    # Drop v_gene column if present to avoid merge conflict
+    if ("v_gene" %in% names(el_beta)) el_beta[, v_gene := NULL]
+  } else {
+    el_beta <- data.table::data.table(
+      from = integer(0), to = integer(0),
+      distance_beta = numeric(0), weight_beta = numeric(0)
+    )
+  }
+
+  if (nrow(el_alpha) > 0) {
+    data.table::setnames(el_alpha, "distance", "distance_alpha")
+    data.table::setnames(el_alpha, "weight", "weight_alpha")
+    if ("v_gene" %in% names(el_alpha)) el_alpha[, v_gene := NULL]
+  } else {
+    el_alpha <- data.table::data.table(
+      from = integer(0), to = integer(0),
+      distance_alpha = numeric(0), weight_alpha = numeric(0)
+    )
+  }
+
+  # --- Merge by edge rule ---
+  if (edge_rule == "union") {
+    edges <- merge(el_alpha, el_beta, by = c("from", "to"), all = TRUE)
+  } else if (edge_rule == "intersection") {
+    edges <- merge(el_alpha, el_beta, by = c("from", "to"), all = FALSE)
+  } else {
+    # "both": same as union but tag which chain(s) contributed
+    edges <- merge(el_alpha, el_beta, by = c("from", "to"), all = TRUE)
+  }
+
+  if (nrow(edges) == 0) {
+    return(data.table::data.table(
+      from = integer(0), to = integer(0),
+      distance_alpha = numeric(0), distance_beta = numeric(0),
+      weight = numeric(0), dominant_chain = character(0)
+    ))
+  }
+
+  # Fill NAs from the outer join
+  edges[is.na(distance_alpha), distance_alpha := Inf]
+  edges[is.na(distance_beta), distance_beta := Inf]
+  edges[is.na(weight_alpha), weight_alpha := 0]
+  edges[is.na(weight_beta), weight_beta := 0]
+
+  # --- Compute combined similarity and weight ---
+  # sim = max(0, 1 - d/tau) for each chain
+  sim_alpha <- pmax(0, 1 - edges$distance_alpha / tau_alpha)
+  sim_beta  <- pmax(0, 1 - edges$distance_beta / tau_beta)
+  # Handle Inf distances -> sim = 0
+
+  sim_alpha[!is.finite(edges$distance_alpha)] <- 0
+  sim_beta[!is.finite(edges$distance_beta)] <- 0
+
+  if (weight_mode == "binary") {
+    edges$weight <- 1
+  } else {
+    edges$weight <- pmax(sim_alpha, sim_beta)
+  }
+
+  # Dominant chain
+  edges$dominant_chain <- ifelse(sim_alpha > sim_beta, "alpha", "beta")
+  # When tied, default to beta
+  edges$dominant_chain[sim_alpha == sim_beta] <- "beta"
+
+  # Replace Inf distances with NA for cleaner output
+  edges[is.infinite(distance_alpha), distance_alpha := NA_real_]
+  edges[is.infinite(distance_beta), distance_beta := NA_real_]
+
+  # Drop intermediate weight columns
+  edges[, c("weight_alpha", "weight_beta") := NULL]
+
+  edges
+}
+
+
+#' Build edge list for dual-alpha sequences using min-distance
+#'
+#' For clonotypes with two alpha chains, compute the minimum distance
+#' across all alpha-chain pairings.
+#'
+#' @noRd
+.build_dual_alpha_edge_list <- function(sequences_alpha,
+                                         v_genes_alpha = NULL,
+                                         tau_alpha = 0.1,
+                                         method = "normalized_levenshtein",
+                                         normalize = NULL,
+                                         dist_mat = NULL,
+                                         gap_open = -10,
+                                         gap_extend = -1,
+                                         filter_v = TRUE,
+                                         self_loops = FALSE) {
+  n <- length(sequences_alpha)
+
+  # Split dual-alpha sequences; single-alpha get one element
+
+  alpha_parts <- strsplit(sequences_alpha, ";", fixed = TRUE)
+  v_parts <- if (!is.null(v_genes_alpha)) {
+    strsplit(v_genes_alpha, ";", fixed = TRUE)
+  } else {
+    NULL
+  }
+
+  # Expand: create all unique alpha chains with mapping back to clonotype
+  expanded_seqs <- character(0)
+  expanded_v <- character(0)
+  expanded_idx <- integer(0)
+  expanded_chain <- integer(0)
+
+  for (i in seq_len(n)) {
+    parts <- alpha_parts[[i]]
+    for (k in seq_along(parts)) {
+      expanded_seqs <- c(expanded_seqs, parts[k])
+      expanded_idx <- c(expanded_idx, i)
+      expanded_chain <- c(expanded_chain, k)
+      if (!is.null(v_parts)) {
+        vp <- v_parts[[i]]
+        expanded_v <- c(expanded_v, if (k <= length(vp)) vp[k] else vp[1])
+      }
+    }
+  }
+
+  # Compute edge list on expanded sequences
+  el_exp <- build_edge_list(
+    sequences = expanded_seqs,
+    v_genes = if (filter_v && length(expanded_v) > 0) expanded_v else NULL,
+    filter_v = filter_v && length(expanded_v) > 0,
+    threshold = tau_alpha,
+    method = method,
+    normalize = normalize,
+    dist_mat = dist_mat,
+    gap_open = gap_open,
+    gap_extend = gap_extend,
+    weight_mode = "weighted",
+    self_loops = self_loops,
+    return_distances = TRUE
+  )
+
+  if (nrow(el_exp) == 0) {
+    return(data.table::data.table(
+      from = integer(0), to = integer(0),
+      distance = numeric(0), weight = numeric(0)
+    ))
+  }
+
+  # Map expanded indices back to clonotype indices
+  el_exp$clono_from <- expanded_idx[el_exp$from]
+  el_exp$clono_to <- expanded_idx[el_exp$to]
+
+  # Remove self-clonotype edges
+  el_exp <- el_exp[el_exp$clono_from != el_exp$clono_to, ]
+  if (nrow(el_exp) == 0) {
+    return(data.table::data.table(
+      from = integer(0), to = integer(0),
+      distance = numeric(0), weight = numeric(0)
+    ))
+  }
+
+  # Canonical ordering
+  swap <- el_exp$clono_from > el_exp$clono_to
+  if (any(swap)) {
+    tmp <- el_exp$clono_from[swap]
+    el_exp$clono_from[swap] <- el_exp$clono_to[swap]
+    el_exp$clono_to[swap] <- tmp
+  }
+
+  # Take minimum distance per clonotype pair
+  el_exp <- data.table::as.data.table(el_exp)
+  result <- el_exp[, list(distance = min(distance)), by = list(
+    from = clono_from, to = clono_to
+  )]
+  result$weight <- 1 - result$distance
+  result$weight <- pmax(result$weight, 0)
+
+  result
 }
 
 

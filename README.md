@@ -14,9 +14,12 @@ immNephila constructs TCR/BCR sequence-similarity networks with pluggable edge w
 ### Key capabilities
 
 - **Network construction** with binary or continuous-weighted edges, V-gene partitioning, and multiple distance metrics (normalized Levenshtein, Levenshtein, Hamming)
+- **Paired-chain networks** combining alpha and beta TCR chains with per-edge chain resolution, union/intersection edge rules, and dual-alpha handling
 - **Multi-resolution community detection** using Leiden/Louvain with PAGA graph abstraction for hierarchical repertoire architecture
 - **Optimal transport** (Wasserstein/Earth Mover's Distance) for direct comparison of entire repertoire distributions over shared sequence-similarity graphs
+- **Beta-backbone reference graphs** with alpha-chain weight modulation for cross-patient paired-chain comparisons
 - **Longitudinal transport decomposition** into persistent, short-range, and long-range components for tracking immune dynamics
+- **Chain-partition consistency** measuring agreement between alpha-only and beta-only community structures via adjusted Rand index
 - **Similarity-sensitive diversity** (Leinster-Cobbold) that accounts for sequence similarity when measuring clonal diversity
 
 ## Installation
@@ -47,6 +50,36 @@ pg <- build_paga_graph(g, comm$membership)
 
 # Visualize
 plot_network(g, color_by = "v_gene")
+```
+
+### Paired-Chain Network
+
+```r
+# Build a paired-chain network using both alpha and beta CDR3 sequences
+g_paired <- build_network(paired_data,
+                          chain_mode = "paired",
+                          edge_rule = "union",
+                          threshold = c(alpha = 0.15, beta = 0.15),
+                          filter_v = FALSE)
+
+# Each edge records which chain drove the connection
+table(igraph::edge_attr(g_paired, "dominant_chain"))
+
+# Chain-partition consistency: do alpha and beta agree on community structure?
+chain_partition_consistency(g_paired)
+```
+
+### Beta-Backbone Reference Graph
+
+```r
+# Cross-patient reference with beta backbone + alpha modulation
+rg <- build_reference_graph(cohort_data,
+                            seq_col_alpha = "cdr3_aa_alpha",
+                            v_col_alpha = "v_gene_alpha",
+                            threshold = 0.15,
+                            threshold_alpha = 0.1,
+                            lambda = 0.2,
+                            filter_v = FALSE)
 ```
 
 ### Optimal Transport Pipeline

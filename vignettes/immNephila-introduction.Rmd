@@ -23,7 +23,9 @@ library(BiocStyle)
 immNephila constructs TCR/BCR sequence-similarity networks with pluggable
 edge weight modes, extracts topological features at multiple resolutions
 via PAGA-style graph abstraction, and computes repertoire-level distances
-via optimal transport.
+via optimal transport. Networks can use single-chain or paired-chain
+(alpha+beta) mode with per-edge chain resolution and beta-backbone
+reference graphs for cross-patient comparisons.
 
 ## Quick Start
 
@@ -231,6 +233,104 @@ lt
 ```{r transport-features}
 tf <- transport_features(lt)
 tf
+```
+
+## Paired-Chain Networks
+
+immNephila supports paired-chain (alpha+beta) TCR networks where each edge
+is independently resolved as alpha-driven or beta-driven. This captures the
+full heterodimer biology rather than reducing to a single chain.
+
+### Building a Paired-Chain Network
+
+```{r paired-build, eval=FALSE}
+# Input data needs alpha and beta columns:
+# cdr3_aa_alpha, v_gene_alpha, cdr3_aa_beta, v_gene_beta
+g_paired <- build_network(paired_data,
+                          chain_mode = "paired",
+                          edge_rule = "union",
+                          threshold = c(alpha = 0.15, beta = 0.15),
+                          filter_v = FALSE)
+g_paired
+```
+
+Key parameters for paired-chain mode:
+
+- **`chain_mode`**: `"single"` (default, backward compatible) or `"paired"`
+- **`edge_rule`**: How to combine per-chain edges:
+  - `"union"` — edge if similar on *either* chain (OR)
+  - `"intersection"` — edge only if similar on *both* chains (AND)
+  - `"both"` — keeps all edges, tagging chain of origin
+- **`threshold`**: A named vector `c(alpha = ..., beta = ...)` or a single
+  scalar (recycled to both chains)
+- **`dual_alpha`**: Strategy for T cells expressing two alpha chains (~30%):
+  `"min_distance"` (default) uses the closer alpha, `"dominant"` picks the
+  chain with higher UMI count
+
+Each edge carries `dominant_chain` (`"alpha"` or `"beta"`) indicating which
+chain drove the connection, plus chain-specific distances (`distance_alpha`,
+`distance_beta`).
+
+### Chain-Partition Consistency
+
+Do alpha-only and beta-only edges define similar community structure?
+`chain_partition_consistency()` builds subgraphs from each chain's edges,
+runs Leiden clustering independently, and compares via adjusted Rand index.
+
+```{r chain-consistency, eval=FALSE}
+cpc <- chain_partition_consistency(g_paired, resolution = 1.0)
+cat("ARI between alpha and beta communities:", cpc$ari, "\n")
+```
+
+### Beta-Backbone Reference Graphs
+
+For cross-patient comparisons, paired-chain data uses a beta-backbone
+strategy: the reference graph topology is built from CDR3-beta distances
+(more constrained, better cross-patient signal), then edge weights are
+modulated by alpha-chain similarity:
+
+$$w = \text{sim}_\beta \times (1 + \lambda \times \text{sim}_\alpha)$$
+
+The default `lambda = 0.2` reflects the ~4 bits of synergistic information
+in paired alpha chains relative to ~19 bits in CDR3-beta (Henderson et al.).
+
+```{r ref-graph-paired, eval=FALSE}
+rg_paired <- build_reference_graph(cohort_data,
+                                   seq_col_alpha = "cdr3_aa_alpha",
+                                   v_col_alpha = "v_gene_alpha",
+                                   threshold = 0.15,
+                                   threshold_alpha = 0.1,
+                                   lambda = 0.2,
+                                   filter_v = FALSE)
+```
+
+### Paired-Chain PAGA Features
+
+When `multires_paga_features()` detects a paired-chain network, it
+automatically computes additional per-community features:
+
+- **`alpha_fraction`**: Proportion of edges driven by the alpha chain
+- **`chain_dominance_entropy`**: Shannon entropy of the alpha/beta balance
+  (high entropy = balanced, low = dominated by one chain)
+- **`cross_chain_communities`**: Number of communities with 30-70% alpha
+  fraction (biologically interesting mixed-signal regions)
+
+```{r paired-paga, eval=FALSE}
+mr_paired <- multires_paga_features(g_paired,
+                                    resolutions = c(0.5, 1.0),
+                                    threshold = 0.5)
+```
+
+### Paired-Chain Transport Features
+
+Transport features from paired-chain reference graphs include
+`alpha_transport_fraction` and `beta_transport_fraction`, quantifying
+how much of the repertoire shift flows along alpha- vs beta-driven edges.
+
+```{r paired-transport, eval=FALSE}
+tf_paired <- transport_features(lt_paired)
+cat("Alpha transport fraction:", tf_paired$alpha_transport_fraction, "\n")
+cat("Beta transport fraction:", tf_paired$beta_transport_fraction, "\n")
 ```
 
 ## Filtering and Export
