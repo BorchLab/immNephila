@@ -11,7 +11,7 @@ make_zachary <- function() igraph::make_graph("Zachary")
 
 test_that("paga_connectivity returns square matrix with correct dimensions", {
   g <- make_zachary()
-  comm <- detect_communities(g, method = "louvain", resolution = 1.0, seed = 42)
+  comm <- detect_communities(g, method = "louvain", resolution = 1.0, )
   pc <- paga_connectivity(g, comm$membership)
 
   k <- comm$n_communities
@@ -23,7 +23,7 @@ test_that("paga_connectivity returns square matrix with correct dimensions", {
 
 test_that("paga_connectivity matrix is symmetric", {
   g <- make_zachary()
-  comm <- detect_communities(g, method = "louvain", resolution = 1.0, seed = 42)
+  comm <- detect_communities(g, method = "louvain", resolution = 1.0, )
   pc <- paga_connectivity(g, comm$membership)
 
   expect_equal(pc, t(pc), tolerance = 1e-10)
@@ -31,7 +31,7 @@ test_that("paga_connectivity matrix is symmetric", {
 
 test_that("paga_connectivity diagonal > 0 for communities with internal edges", {
   g <- make_zachary()
-  comm <- detect_communities(g, method = "louvain", resolution = 1.0, seed = 42)
+  comm <- detect_communities(g, method = "louvain", resolution = 1.0, )
   pc <- paga_connectivity(g, comm$membership)
 
   # Communities in Zachary with >1 member should have internal edges
@@ -46,7 +46,7 @@ test_that("paga_connectivity diagonal > 0 for communities with internal edges", 
 
 test_that("paga_connectivity normalize=FALSE returns raw edge counts", {
   g <- make_zachary()
-  comm <- detect_communities(g, method = "louvain", resolution = 1.0, seed = 42)
+  comm <- detect_communities(g, method = "louvain", resolution = 1.0, )
   pc_raw <- paga_connectivity(g, comm$membership, normalize = FALSE)
 
   # Raw counts should be non-negative integers (for unweighted graph)
@@ -61,7 +61,7 @@ test_that("paga_connectivity inter-community > 0 for connected graph with multip
   g <- make_zachary()
   # Force at least 2 communities with high resolution
   comm <- detect_communities(g, method = "leiden", resolution = 1.0,
-                             objective = "modularity", seed = 42)
+                             objective = "modularity", )
 
   if (comm$n_communities >= 2) {
     pc <- paga_connectivity(g, comm$membership)
@@ -74,7 +74,7 @@ test_that("paga_connectivity inter-community > 0 for connected graph with multip
 
 test_that("paga_connectivity configuration model works", {
   g <- make_zachary()
-  comm <- detect_communities(g, method = "louvain", resolution = 1.0, seed = 42)
+  comm <- detect_communities(g, method = "louvain", resolution = 1.0, )
   pc_config <- paga_connectivity(g, comm$membership,
                                   expected_model = "configuration")
 
@@ -100,7 +100,7 @@ test_that("paga_connectivity errors on non-igraph input", {
 
 test_that("build_paga_graph returns igraph with community nodes", {
   g <- make_zachary()
-  comm <- detect_communities(g, method = "louvain", resolution = 1.0, seed = 42)
+  comm <- detect_communities(g, method = "louvain", resolution = 1.0, )
   pg <- build_paga_graph(g, comm$membership, threshold = 0.0)
 
   expect_true(igraph::is_igraph(pg))
@@ -111,7 +111,7 @@ test_that("build_paga_graph returns igraph with community nodes", {
 
 test_that("build_paga_graph threshold filters edges", {
   g <- make_zachary()
-  comm <- detect_communities(g, method = "louvain", resolution = 1.0, seed = 42)
+  comm <- detect_communities(g, method = "louvain", resolution = 1.0, )
 
   pg_low <- build_paga_graph(g, comm$membership, threshold = 0.0)
   pg_high <- build_paga_graph(g, comm$membership, threshold = 100.0)
@@ -123,7 +123,7 @@ test_that("build_paga_graph threshold filters edges", {
 
 test_that("build_paga_graph stores graph attributes", {
   g <- make_zachary()
-  comm <- detect_communities(g, method = "louvain", resolution = 1.0, seed = 42)
+  comm <- detect_communities(g, method = "louvain", resolution = 1.0, )
   pg <- build_paga_graph(g, comm$membership)
 
   expect_equal(igraph::graph_attr(pg, "n_fine_nodes"), igraph::vcount(g))
@@ -132,7 +132,7 @@ test_that("build_paga_graph stores graph attributes", {
 
 test_that("build_paga_graph with pre-computed connectivity", {
   g <- make_zachary()
-  comm <- detect_communities(g, method = "louvain", resolution = 1.0, seed = 42)
+  comm <- detect_communities(g, method = "louvain", resolution = 1.0, )
   conn <- paga_connectivity(g, comm$membership)
   pg <- build_paga_graph(g, comm$membership, connectivity = conn,
                           threshold = 0.0)
@@ -160,7 +160,7 @@ test_that("multires_paga_features returns correct structure", {
   g <- make_zachary()
   mr <- multires_paga_features(g, resolutions = c(0.05, 0.5),
                                 method = "leiden", objective = "cpm",
-                                seed = 42)
+                                )
 
   expect_s3_class(mr, "immNephila_multires")
   expect_true("resolution_0.05" %in% names(mr))
@@ -173,7 +173,7 @@ test_that("multires_paga_features each level has features vector", {
   g <- make_zachary()
   mr <- multires_paga_features(g, resolutions = c(0.1, 1.0),
                                 method = "leiden", objective = "cpm",
-                                seed = 42)
+                                )
 
   feats <- mr[["resolution_0.1"]]$features
   expect_true(is.numeric(feats))
@@ -187,7 +187,7 @@ test_that("multires_paga_features hierarchical consistency is matrix for >2 reso
   g <- make_zachary()
   mr <- multires_paga_features(g, resolutions = c(0.01, 0.1, 1.0),
                                 method = "leiden", objective = "cpm",
-                                seed = 42)
+                                )
 
   hc <- mr$hierarchical_consistency
   expect_true(is.matrix(hc))
@@ -201,7 +201,7 @@ test_that("multires_paga_features hierarchical consistency is scalar for 2 resol
   g <- make_zachary()
   mr <- multires_paga_features(g, resolutions = c(0.05, 5.0),
                                 method = "leiden", objective = "cpm",
-                                seed = 42)
+                                )
 
   hc <- mr$hierarchical_consistency
   expect_true(is.numeric(hc))
@@ -213,7 +213,7 @@ test_that("print.immNephila_multires produces output", {
   g <- make_zachary()
   mr <- multires_paga_features(g, resolutions = c(0.1, 1.0),
                                 method = "leiden", objective = "cpm",
-                                seed = 42)
+                                )
 
   expect_output(print(mr), "Multi-Resolution PAGA")
 })

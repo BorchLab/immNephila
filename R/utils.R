@@ -74,7 +74,7 @@ shannon_entropy <- function(x) {
 
 #' Gini coefficient
 #' @param x Numeric vector.
-#' @return Scalar Gini coefficient in [0, 1].
+#' @return Scalar Gini coefficient.
 #' @noRd
 gini_coefficient <- function(x) {
   x <- sort(x)

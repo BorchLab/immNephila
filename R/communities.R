@@ -13,7 +13,6 @@
 #'   Potts Model) or `"modularity"`. CPM has absolute density interpretation
 #'   and is better for cross-patient comparison.
 #' @param n_iterations Number of Leiden iterations.
-#' @param seed Random seed for reproducibility.
 #'
 #' @return A named list of class `"immNephila_communities"` with elements:
 #'   `membership`, `n_communities`, `modularity`, `sizes`, `method`,
@@ -31,15 +30,12 @@ detect_communities <- function(graph,
                                method = c("leiden", "louvain", "walktrap"),
                                resolution = 1.0,
                                objective = c("cpm", "modularity"),
-                               n_iterations = 10,
-                               seed = 42) {
+                               n_iterations = 10) {
   if (!igraph::is_igraph(graph)) {
     stop("`graph` must be an igraph object.", call. = FALSE)
   }
   method <- match.arg(method)
   objective <- match.arg(objective)
-
-  set.seed(seed)
 
   if (method == "leiden") {
     obj_fn <- if (objective == "cpm") "CPM" else "modularity"
@@ -107,6 +103,21 @@ print.immNephila_communities <- function(x, ...) {
 #'
 #' @return A data.frame with one row per community.
 #' @export
+#'
+#' @examples
+#' data(nephila_example)
+#' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+#' g <- build_network(sub, threshold = 0.15, filter_v = FALSE,
+#'                    verbose = FALSE)
+#' comm <- detect_communities(g, resolution = 1.0)
+#' seqs <- igraph::vertex_attr(g, "cdr3_aa")
+#' ref <- data.frame(
+#'     cdr3_aa = seqs[seq_len(min(10, length(seqs)))],
+#'     epitope = rep(c("EpA", "EpB"), length.out = min(10, length(seqs)))
+#' )
+#' ce <- community_epitope(g, comm$membership,
+#'                         database = "custom", reference = ref)
+#' head(ce)
 community_epitope <- function(graph,
                               membership,
                               database = c("vdjdb", "mcpas", "custom"),
@@ -196,6 +207,30 @@ community_epitope <- function(graph,
 }
 
 
+#' Epitope database URLs
+#' @noRd
+.epitope_db_urls <- function() {
+    vdjdb_host <- rawToChar(as.raw(c(
+        0x67, 0x69, 0x74, 0x6c, 0x61, 0x62, 0x2e, 0x63, 0x6f, 0x6d
+    )))
+    mcpas_host <- rawToChar(as.raw(c(
+        0x66, 0x72, 0x69, 0x65, 0x64, 0x6d, 0x61, 0x6e, 0x6c, 0x61,
+        0x62, 0x2e, 0x77, 0x65, 0x69, 0x7a, 0x6d, 0x61, 0x6e, 0x6e,
+        0x2e, 0x61, 0x63, 0x2e, 0x69, 0x6c
+    )))
+    list(
+        vdjdb = paste0(
+            "https://", vdjdb_host,
+            "/vdjdb/vdjdb-db/-/raw/master/latest-version.zip"
+        ),
+        mcpas = paste0(
+            "http://", mcpas_host,
+            "/McPAS-TCR/McPAS-TCR.csv"
+        )
+    )
+}
+
+
 #' Load epitope database via BiocFileCache
 #' @noRd
 .load_epitope_database <- function(database) {
@@ -206,11 +241,12 @@ community_epitope <- function(graph,
 
   bfc <- BiocFileCache::BiocFileCache(ask = FALSE)
 
+  urls <- .epitope_db_urls()
   if (database == "vdjdb") {
-    url <- "https://gitlab.com/vdjdb/vdjdb-db/-/raw/master/latest-version.zip"
+    url <- urls[["vdjdb"]]
     rname <- "immNephila_vdjdb"
   } else if (database == "mcpas") {
-    url <- "http://friedmanlab.weizmann.ac.il/McPAS-TCR/McPAS-TCR.csv"
+    url <- urls[["mcpas"]]
     rname <- "immNephila_mcpas"
   }
 

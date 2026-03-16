@@ -16,6 +16,8 @@ knitr::opts_chunk$set(
   tidy = FALSE
 )
 library(BiocStyle)
+## Set default font for ggraph to avoid 'Arial Narrow' issues
+ggraph::set_graph_style(family = "sans")
 ```
 
 ## Overview
@@ -29,6 +31,7 @@ via optimal transport.
 
 ```{r quickstart}
 library(immNephila)
+set.seed(42)
 data(nephila_example)
 head(nephila_example)
 table(nephila_example$sample_id)

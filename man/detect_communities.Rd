@@ -9,8 +9,7 @@ detect_communities(
   method = c("leiden", "louvain", "walktrap"),
   resolution = 1,
   objective = c("cpm", "modularity"),
-  n_iterations = 10,
-  seed = 42
+  n_iterations = 10
 )
 }
 \arguments{
@@ -28,8 +27,6 @@ Potts Model) or \code{"modularity"}. CPM has absolute density interpretation
 and is better for cross-patient comparison.}
 
 \item{n_iterations}{Number of Leiden iterations.}
-
-\item{seed}{Random seed for reproducibility.}
 }
 \value{
 A named list of class \code{"immNephila_communities"} with elements:

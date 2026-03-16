@@ -43,3 +43,12 @@ A ggraph object.
 \description{
 Plot a PAGA graph
 }
+\examples{
+data(nephila_example)
+sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+g <- build_network(sub, threshold = 0.15, filter_v = FALSE,
+                   verbose = FALSE)
+comm <- detect_communities(g, resolution = 1.0)
+pg <- build_paga_graph(g, comm$membership)
+\donttest{plot_paga_graph(pg)}
+}

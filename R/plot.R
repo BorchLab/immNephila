@@ -21,7 +21,7 @@
 #' data(nephila_example)
 #' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 #' g <- build_network(sub, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
-#' \dontrun{plot_network(g)}
+#' \donttest{plot_network(g)}
 plot_network <- function(graph,
                          color_by = NULL,
                          size_by = "degree",
@@ -108,7 +108,7 @@ plot_network <- function(graph,
 #' data(nephila_example)
 #' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 #' g <- build_network(sub, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
-#' \dontrun{plot_degree_distribution(g)}
+#' \donttest{plot_degree_distribution(g)}
 plot_degree_distribution <- function(graph,
                                      log_scale = TRUE,
                                      fit_power_law = FALSE,
@@ -144,7 +144,10 @@ plot_degree_distribution <- function(graph,
   if (fit_power_law && log_scale) {
     deg_nonzero <- deg[deg > 0]
     if (length(deg_nonzero) > 0) {
-      fit <- tryCatch(igraph::fit_power_law(deg_nonzero), error = function(e) NULL)
+      fit <- tryCatch(
+        igraph::fit_power_law(deg_nonzero),
+        error = function(e) NULL
+      )
       if (!is.null(fit)) {
         p <- p + ggplot2::geom_line(
           data = deg_df,
@@ -175,7 +178,7 @@ plot_degree_distribution <- function(graph,
 #' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 #' g <- build_network(sub, weight_mode = "weighted", threshold = 0.15,
 #'                    filter_v = FALSE, verbose = FALSE)
-#' \dontrun{plot_edge_weight_distribution(g)}
+#' \donttest{plot_edge_weight_distribution(g)}
 plot_edge_weight_distribution <- function(graph,
                                           bins = 50,
                                           title = NULL) {
@@ -222,6 +225,15 @@ plot_edge_weight_distribution <- function(graph,
 #'
 #' @return A ggraph object.
 #' @export
+#'
+#' @examples
+#' data(nephila_example)
+#' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+#' g <- build_network(sub, threshold = 0.15, filter_v = FALSE,
+#'                    verbose = FALSE)
+#' comm <- detect_communities(g, resolution = 1.0)
+#' pg <- build_paga_graph(g, comm$membership)
+#' \donttest{plot_paga_graph(pg)}
 plot_paga_graph <- function(paga_graph,
                             color_by = "size",
                             node_size_by = "size",
@@ -299,6 +311,18 @@ plot_paga_graph <- function(paga_graph,
 #'
 #' @return A ggraph object.
 #' @export
+#'
+#' @examples
+#' data(nephila_example)
+#' rg <- build_reference_graph(nephila_example, threshold = 0.15,
+#'                             filter_v = FALSE, verbose = FALSE)
+#' cm <- compute_graph_distances(rg, sparse = FALSE)
+#' pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+#' post <- nephila_example[nephila_example$sample_id == "patient_01_post", ]
+#' d_pre <- map_repertoire_distribution(pre, rg)
+#' d_post <- map_repertoire_distribution(post, rg)
+#' lt <- longitudinal_transport(d_pre, d_post, cm)
+#' \donttest{plot_transport(lt, ref_graph = rg)}
 plot_transport <- function(transport_result,
                            ref_graph = NULL,
                            paga_graph = NULL,

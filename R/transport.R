@@ -259,7 +259,16 @@ map_repertoire_distribution <- function(patient_data,
 #' @export
 #'
 #' @examples
-#' # See vignette for full OT pipeline example
+#' data(nephila_example)
+#' rg <- build_reference_graph(nephila_example, threshold = 0.15,
+#'                             filter_v = FALSE, verbose = FALSE)
+#' s1 <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+#' s2 <- nephila_example[nephila_example$sample_id == "patient_02_pre", ]
+#' d1 <- map_repertoire_distribution(s1, rg)
+#' d2 <- map_repertoire_distribution(s2, rg)
+#' cm <- compute_graph_distances(rg, sparse = FALSE)
+#' res <- repertoire_wasserstein(d1, d2, cm)
+#' res$distance
 repertoire_wasserstein <- function(dist_a,
                                    dist_b,
                                    cost_matrix,
@@ -378,6 +387,19 @@ repertoire_wasserstein <- function(dist_a,
 #'
 #' @return A symmetric distance matrix of class `"dist"`.
 #' @export
+#'
+#' @examples
+#' data(nephila_example)
+#' rg <- build_reference_graph(nephila_example, threshold = 0.15,
+#'                             filter_v = FALSE, verbose = FALSE)
+#' cm <- compute_graph_distances(rg, sparse = FALSE)
+#' samples <- c("patient_01_pre", "patient_02_pre")
+#' dists <- lapply(samples, function(s) {
+#'     sub <- nephila_example[nephila_example$sample_id == s, ]
+#'     map_repertoire_distribution(sub, rg)
+#' })
+#' names(dists) <- samples
+#' ot_mat <- cohort_ot_matrix(dists, cm)
 cohort_ot_matrix <- function(distributions,
                              cost_matrix,
                              method = c("sinkhorn", "exact"),
@@ -441,6 +463,18 @@ cohort_ot_matrix <- function(distributions,
 #'
 #' @return A list of class `"immNephila_transport"`.
 #' @export
+#'
+#' @examples
+#' data(nephila_example)
+#' rg <- build_reference_graph(nephila_example, threshold = 0.15,
+#'                             filter_v = FALSE, verbose = FALSE)
+#' cm <- compute_graph_distances(rg, sparse = FALSE)
+#' pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+#' post <- nephila_example[nephila_example$sample_id == "patient_01_post", ]
+#' d_pre <- map_repertoire_distribution(pre, rg)
+#' d_post <- map_repertoire_distribution(post, rg)
+#' lt <- longitudinal_transport(d_pre, d_post, cm)
+#' lt
 longitudinal_transport <- function(pre_dist,
                                    post_dist,
                                    cost_matrix,
@@ -527,6 +561,18 @@ print.immNephila_transport <- function(x, ...) {
 #'
 #' @return Named numeric vector of transport features.
 #' @export
+#'
+#' @examples
+#' data(nephila_example)
+#' rg <- build_reference_graph(nephila_example, threshold = 0.15,
+#'                             filter_v = FALSE, verbose = FALSE)
+#' cm <- compute_graph_distances(rg, sparse = FALSE)
+#' pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+#' post <- nephila_example[nephila_example$sample_id == "patient_01_post", ]
+#' d_pre <- map_repertoire_distribution(pre, rg)
+#' d_post <- map_repertoire_distribution(post, rg)
+#' lt <- longitudinal_transport(d_pre, d_post, cm)
+#' transport_features(lt)
 transport_features <- function(transport_result,
                                ref_graph = NULL,
                                membership = NULL) {

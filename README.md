@@ -5,8 +5,6 @@
 [![test-coverage](https://github.com/BorchLab/immNephila/actions/workflows/test-coverage.yaml/badge.svg)](https://github.com/BorchLab/immNephila/actions/workflows/test-coverage.yaml)
 <!-- badges: end -->
 
-Multi-Layer, Multi-Resolution Immune Repertoire Networks
-
 ## Introduction
 
 <img align="right" src="https://github.com/ncborcherding/immNephila/blob/main/www/immnephia_hex.png" width="305" height="352">
@@ -70,10 +68,6 @@ d2 <- map_repertoire_distribution(
 # Compute Wasserstein distance
 w <- repertoire_wasserstein(d1, d2, dm, method = "sinkhorn")
 ```
-
-## Documentation
-
-Full documentation is available at the [pkgdown site](https://borcherding.github.io/immNephila/).
 
 ## Bug Reports / Feature Requests
 

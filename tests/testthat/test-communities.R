@@ -8,7 +8,7 @@ test_that("detect_communities returns correct structure on Zachary karate graph"
 
   g <- igraph::make_graph("Zachary")
   comm <- detect_communities(g, method = "leiden", resolution = 1.0,
-                             objective = "modularity", seed = 42)
+                             objective = "modularity")
 
 
   expect_s3_class(comm, "immNephila_communities")
@@ -25,7 +25,7 @@ test_that("detect_communities returns correct structure on Zachary karate graph"
 
 test_that("detect_communities louvain method works", {
   g <- igraph::make_graph("Zachary")
-  comm <- detect_communities(g, method = "louvain", resolution = 1.0, seed = 1)
+  comm <- detect_communities(g, method = "louvain", resolution = 1.0)
 
   expect_s3_class(comm, "immNephila_communities")
   expect_equal(comm$method, "louvain")
@@ -35,7 +35,7 @@ test_that("detect_communities louvain method works", {
 
 test_that("detect_communities walktrap method works", {
   g <- igraph::make_graph("Zachary")
-  comm <- detect_communities(g, method = "walktrap", seed = 1)
+  comm <- detect_communities(g, method = "walktrap")
 
   expect_s3_class(comm, "immNephila_communities")
   expect_equal(comm$method, "walktrap")
@@ -45,7 +45,7 @@ test_that("detect_communities walktrap method works", {
 test_that("detect_communities CPM objective works", {
   g <- igraph::make_graph("Zachary")
   comm <- detect_communities(g, method = "leiden", resolution = 0.05,
-                             objective = "cpm", seed = 42)
+                             objective = "cpm")
 
   expect_equal(comm$objective, "cpm")
   expect_true(comm$n_communities >= 1)
@@ -54,9 +54,9 @@ test_that("detect_communities CPM objective works", {
 test_that("detect_communities higher resolution produces more communities", {
   g <- igraph::make_graph("Zachary")
   comm_low <- detect_communities(g, method = "leiden", resolution = 0.01,
-                                  objective = "cpm", seed = 42)
+                                  objective = "cpm")
   comm_high <- detect_communities(g, method = "leiden", resolution = 5.0,
-                                   objective = "cpm", seed = 42)
+                                   objective = "cpm")
 
   expect_true(comm_high$n_communities >= comm_low$n_communities)
 })
@@ -66,17 +66,17 @@ test_that("detect_communities errors on non-igraph input", {
                "must be an igraph object")
 })
 
-test_that("detect_communities is reproducible with same seed", {
+test_that("detect_communities is reproducible with same parameters", {
   g <- igraph::make_graph("Zachary")
-  comm1 <- detect_communities(g, seed = 99)
-  comm2 <- detect_communities(g, seed = 99)
+  comm1 <- detect_communities(g, method = "walktrap")
+  comm2 <- detect_communities(g, method = "walktrap")
 
   expect_identical(comm1$membership, comm2$membership)
 })
 
 test_that("print.immNephila_communities produces output", {
   g <- igraph::make_graph("Zachary")
-  comm <- detect_communities(g, seed = 42)
+  comm <- detect_communities(g)
 
   expect_output(print(comm), "immNephila Communities")
   expect_output(print(comm), "Method:")

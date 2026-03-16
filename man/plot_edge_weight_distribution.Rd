@@ -24,5 +24,5 @@ data(nephila_example)
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 g <- build_network(sub, weight_mode = "weighted", threshold = 0.15,
                    filter_v = FALSE, verbose = FALSE)
-\dontrun{plot_edge_weight_distribution(g)}
+\donttest{plot_edge_weight_distribution(g)}
 }

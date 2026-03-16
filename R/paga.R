@@ -242,7 +242,6 @@ build_paga_graph <- function(graph,
 #' @param method Community detection method.
 #' @param objective Optimization objective for Leiden.
 #' @param threshold PAGA connectivity threshold.
-#' @param seed Random seed.
 #'
 #' @return A named list of class `"immNephila_multires"` with one element
 #'   per resolution plus `hierarchical_consistency` and
@@ -258,8 +257,7 @@ multires_paga_features <- function(graph,
                                    resolutions = c(0.05, 0.5, 5.0),
                                    method = c("leiden", "louvain"),
                                    objective = c("cpm", "modularity"),
-                                   threshold = 1.0,
-                                   seed = 42) {
+                                   threshold = 1.0) {
   method <- match.arg(method)
   objective <- match.arg(objective)
 
@@ -272,7 +270,7 @@ multires_paga_features <- function(graph,
   for (i in seq_along(resolutions)) {
     res <- resolutions[i]
     comm <- detect_communities(graph, method = method, resolution = res,
-                                objective = objective, seed = seed)
+                                objective = objective)
     pg <- build_paga_graph(graph, comm$membership, threshold = threshold)
 
     # Extract features

@@ -9,8 +9,7 @@ multires_paga_features(
   resolutions = c(0.05, 0.5, 5),
   method = c("leiden", "louvain"),
   objective = c("cpm", "modularity"),
-  threshold = 1,
-  seed = 42
+  threshold = 1
 )
 }
 \arguments{
@@ -23,8 +22,6 @@ multires_paga_features(
 \item{objective}{Optimization objective for Leiden.}
 
 \item{threshold}{PAGA connectivity threshold.}
-
-\item{seed}{Random seed.}
 }
 \value{
 A named list of class \code{"immNephila_multires"} with one element
