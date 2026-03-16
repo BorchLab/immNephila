@@ -291,3 +291,81 @@ test_that("build_edge_list CASSLGQ vs CASSLGR: distance = 1/7", {
   expect_equal(el$distance, 1 / 7, tolerance = 1e-4)
   expect_equal(el$weight, 1 - 1 / 7, tolerance = 1e-4)
 })
+
+# ---------- new distance metrics and parameters --------------------------------
+
+test_that("build_edge_list works with damerau method", {
+  seqs <- c("CASSLGQ", "CASSLQG", "CAXXYYY")
+  el <- build_edge_list(seqs, threshold = 0.3, method = "damerau",
+                        normalize = "maxlen")
+  expect_true(is.data.frame(el))
+  # CASSLGQ vs CASSLQG: transposition of G/Q = 1 edit, normalised 1/7
+  has_pair <- nrow(el) > 0 && any(
+    (el$from == 1 & el$to == 2) | (el$from == 2 & el$to == 1)
+  )
+  expect_true(has_pair)
+})
+
+test_that("build_edge_list normalize parameter is passed through", {
+  seqs <- c("CASSLGQ", "CASSLGR")
+  # With normalize = "none", raw distance = 1
+  el_none <- build_edge_list(seqs, threshold = 2,
+                              method = "levenshtein", normalize = "none")
+  expect_equal(nrow(el_none), 1)
+  expect_equal(el_none$distance, 1, tolerance = 1e-4)
+
+  # With normalize = "maxlen", distance = 1/7
+  el_norm <- build_edge_list(seqs, threshold = 1,
+                              method = "levenshtein", normalize = "maxlen")
+  expect_equal(nrow(el_norm), 1)
+  expect_equal(el_norm$distance, 1 / 7, tolerance = 1e-4)
+})
+
+test_that("build_network filter_j parameter works", {
+  df <- data.frame(
+    cdr3_aa = c("CASSLGQ", "CASSLGR", "CASSFGQ", "CASSFGR"),
+    v_gene  = c("TRBV5-1", "TRBV5-1", "TRBV5-1", "TRBV5-1"),
+    j_gene  = c("TRBJ1-1", "TRBJ1-1", "TRBJ2-1", "TRBJ2-1"),
+    stringsAsFactors = FALSE
+  )
+  g <- build_network(df, threshold = 0.3, filter_v = FALSE,
+                     filter_j = TRUE, verbose = FALSE)
+  expect_true(igraph::is_igraph(g))
+  # With J-gene filtering, only pairs sharing J gene can connect
+  el <- igraph::as_data_frame(g, what = "edges")
+  if (nrow(el) > 0) {
+    j_from <- igraph::vertex_attr(g, "j_gene")[
+      match(el$from, igraph::V(g)$name)
+    ]
+    j_to <- igraph::vertex_attr(g, "j_gene")[
+      match(el$to, igraph::V(g)$name)
+    ]
+    expect_true(all(j_from == j_to))
+  }
+})
+
+test_that("build_network stores filter_j graph attribute", {
+  data(nephila_example, package = "immNephila")
+  sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+  g <- build_network(sub, threshold = 0.15, filter_v = FALSE,
+                     verbose = FALSE)
+  expect_false(igraph::graph_attr(g, "filter_j"))
+})
+
+test_that(".resolve_immapex_params returns correct defaults", {
+  r1 <- immNephila:::.resolve_immapex_params("normalized_levenshtein")
+  expect_equal(r1$dist_type, "levenshtein")
+  expect_equal(r1$normalize, "maxlen")
+
+  r2 <- immNephila:::.resolve_immapex_params("levenshtein")
+  expect_equal(r2$dist_type, "levenshtein")
+  expect_equal(r2$normalize, "none")
+
+  r3 <- immNephila:::.resolve_immapex_params("nw")
+  expect_equal(r3$dist_type, "nw")
+  expect_equal(r3$normalize, "maxlen")
+
+  r4 <- immNephila:::.resolve_immapex_params("damerau", normalize = "length")
+  expect_equal(r4$dist_type, "damerau")
+  expect_equal(r4$normalize, "length")
+})
