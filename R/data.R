@@ -27,8 +27,11 @@
 #' - ~30 public sequences are shared across multiple patients
 #' - V gene usage follows realistic population frequencies
 #'
+#' @name nephila_example
+#' @docType data
+#'
 #' @examples
 #' data(nephila_example)
 #' head(nephila_example)
 #' table(nephila_example$sample_id)
-"nephila_example"
+NULL

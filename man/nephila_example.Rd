@@ -19,9 +19,6 @@ e.g., "patient_01_pre" (character).}
 Rejection patients have higher clonal turnover between timepoints.}
 }
 }
-\usage{
-nephila_example
-}
 \description{
 A synthetic TCR beta chain repertoire dataset for demonstrating immNephila
 functionality. Contains 5 patients (3 stable, 2 rejection) with pre- and
@@ -43,4 +40,3 @@ data(nephila_example)
 head(nephila_example)
 table(nephila_example$sample_id)
 }
-\keyword{datasets}

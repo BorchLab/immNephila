@@ -10,12 +10,18 @@ build_network(
   group.by = NULL,
   seq_col = "cdr3_aa",
   v_col = "v_gene",
+  j_col = "j_gene",
   id_col = NULL,
   count_col = NULL,
   filter_v = TRUE,
+  filter_j = FALSE,
   weight_mode = c("binary", "weighted"),
   threshold = 0.1,
-  method = c("normalized_levenshtein", "levenshtein", "hamming"),
+  method = c("normalized_levenshtein", "levenshtein", "hamming", "damerau", "nw", "sw"),
+  normalize = NULL,
+  dist_mat = NULL,
+  gap_open = -10,
+  gap_extend = -1,
   self_loops = FALSE,
   verbose = TRUE
 )
@@ -50,6 +56,9 @@ input. The extracted column is mapped to the \code{sample_id} column.}
 
 \item{v_col}{Column name for V gene annotations (character).}
 
+\item{j_col}{Column name for J gene annotations (character). Required
+when \code{filter_j = TRUE}.}
+
 \item{id_col}{Optional column name for unique clonotype identifiers. If
 NULL, auto-generated from row indices.}
 
@@ -59,16 +68,51 @@ Stored as vertex attribute.}
 \item{filter_v}{Logical. If TRUE, only compute edges between sequences
 sharing the same V gene. Default TRUE.}
 
+\item{filter_j}{Logical. If TRUE, only compute edges between sequences
+sharing the same J gene. Default FALSE.}
+
 \item{weight_mode}{Edge weighting strategy: \code{"binary"} (unweighted,
 presence/absence) or \code{"weighted"} (continuous weights = 1 -
 normalised distance).}
 
 \item{threshold}{Distance threshold for edge inclusion. For normalised
 metrics, on [0, 1] scale (default 0.1). Sequences with distance
-<= threshold are connected.}
+<= threshold are connected. For raw metrics (e.g. \code{"levenshtein"}
+with \code{normalize = "none"}), use an absolute integer cutoff
+(e.g. 2).}
 
-\item{method}{Distance metric: \code{"normalized_levenshtein"} (default),
-\code{"levenshtein"}, or \code{"hamming"}.}
+\item{method}{Distance metric passed to \code{immApex::buildNetwork()}.
+One of:
+\itemize{
+\item \code{"normalized_levenshtein"} — Levenshtein normalised by
+max sequence length (default). Shorthand that sets
+\code{dist_type = "levenshtein"} and \code{normalize = "maxlen"}.
+\item \code{"levenshtein"} — Raw Levenshtein edit distance.
+\item \code{"hamming"} — Hamming distance (equal-length sequences
+only).
+\item \code{"damerau"} — Damerau-Levenshtein distance (allows
+transpositions).
+\item \code{"nw"} — Needleman-Wunsch global alignment score.
+\item \code{"sw"} — Smith-Waterman local alignment score.
+}}
+
+\item{normalize}{Normalisation of raw distances:
+\code{"none"} (default for raw metrics), \code{"maxlen"} (divide by
+\code{max(len1, len2)}), or \code{"length"} (divide by mean length).
+Automatically set to \code{"maxlen"} when
+\code{method = "normalized_levenshtein"}.}
+
+\item{dist_mat}{Substitution matrix for alignment-based metrics
+(\code{"nw"}, \code{"sw"}). A character name such as
+\code{"BLOSUM62"} (default), \code{"BLOSUM45"}, \code{"BLOSUM80"},
+\code{"PAM30"}, \code{"PAM250"}, etc., or a custom numeric matrix
+with amino acid row/column names. Ignored for edit-distance metrics.}
+
+\item{gap_open}{Gap opening penalty for alignment metrics
+(default \code{-10}). Ignored for edit-distance metrics.}
+
+\item{gap_extend}{Gap extension penalty for alignment metrics
+(default \code{-1}). Ignored for edit-distance metrics.}
 
 \item{self_loops}{Logical. Include self-loops? Default FALSE.}
 
@@ -85,7 +129,8 @@ graph attributes (\code{weight_mode}, \code{threshold}, \code{method},
 \description{
 Constructs a TCR/BCR sequence-similarity network as an igraph object.
 Edges connect sequences whose pairwise distance is within a specified
-threshold, with optional V-gene partitioning for computational efficiency.
+threshold, with optional V-gene and J-gene partitioning for
+computational efficiency.
 }
 \examples{
 data(nephila_example)

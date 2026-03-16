@@ -7,9 +7,15 @@
 build_edge_list(
   sequences,
   v_genes = NULL,
+  j_genes = NULL,
   filter_v = TRUE,
+  filter_j = FALSE,
   threshold = 0.1,
-  method = c("normalized_levenshtein", "levenshtein", "hamming"),
+  method = c("normalized_levenshtein", "levenshtein", "hamming", "damerau", "nw", "sw"),
+  normalize = NULL,
+  dist_mat = NULL,
+  gap_open = -10,
+  gap_extend = -1,
   weight_mode = c("binary", "weighted"),
   self_loops = FALSE,
   return_distances = TRUE
@@ -21,27 +27,45 @@ build_edge_list(
 \item{v_genes}{Character vector of V gene annotations (same length as
 sequences). NULL if not using V-gene filtering.}
 
+\item{j_genes}{Character vector of J gene annotations (same length as
+sequences). NULL if not using J-gene filtering.}
+
 \item{filter_v}{Logical. If TRUE and v_genes provided, only compute
 distances within V-gene groups.}
 
+\item{filter_j}{Logical. If TRUE and j_genes provided, only compute
+distances within J-gene groups.}
+
 \item{threshold}{Distance threshold for edge inclusion.}
 
-\item{method}{Distance metric: \code{"normalized_levenshtein"},
-\code{"levenshtein"}, or \code{"hamming"}.}
+\item{method}{Distance metric. See \code{\link[=build_network]{build_network()}} for options.}
+
+\item{normalize}{Normalisation strategy: \code{"none"} (default),
+\code{"maxlen"}, or \code{"length"}. Automatically set for
+\code{method = "normalized_levenshtein"}.}
+
+\item{dist_mat}{Substitution matrix for NW/SW (e.g. \code{"BLOSUM62"}).}
+
+\item{gap_open}{Gap opening penalty for alignment metrics.}
+
+\item{gap_extend}{Gap extension penalty for alignment metrics.}
 
 \item{weight_mode}{Edge weighting: \code{"binary"} or \code{"weighted"}.}
 
 \item{self_loops}{Logical. Include self-loops? Default FALSE.}
 
-\item{return_distances}{Logical. Include raw distance column? Default TRUE.}
+\item{return_distances}{Logical. Include raw distance column?
+Default TRUE.}
 }
 \value{
-A data.table with columns: \code{from}, \code{to}, \code{distance} (if
-\code{return_distances}), \code{weight}, and \code{v_gene} (if \code{filter_v}).
+A data.table with columns: \code{from}, \code{to},
+\code{distance} (if \code{return_distances}), \code{weight}, and
+\code{v_gene} (if \code{filter_v}).
 }
 \description{
 Lower-level function that computes pairwise distances and returns an
-edge list without constructing the igraph object.
+edge list without constructing the igraph object. Supports all distance
+metrics available in \code{immApex::buildNetwork()}.
 }
 \examples{
 seqs <- c("CASSLGQ", "CASSLGR", "CASSFGQ", "CAXXYYY")

@@ -343,13 +343,15 @@ plot_transport <- function(transport_result,
   }
 
   # Extract top flows from the plan
+  rn <- rownames(plan) %||% as.character(seq_len(nrow(plan)))
+  cn <- colnames(plan) %||% as.character(seq_len(ncol(plan)))
   plan_vec <- as.vector(plan)
   plan_idx <- arrayInd(order(-plan_vec)[seq_len(min(top_flows,
                                                      length(plan_vec)))],
                        .dim = dim(plan))
   flow_df <- data.frame(
-    from = rownames(plan)[plan_idx[, 1]],
-    to = colnames(plan)[plan_idx[, 2]],
+    from = rn[plan_idx[, 1]],
+    to = cn[plan_idx[, 2]],
     flow = plan[plan_idx]
   )
   flow_df <- flow_df[flow_df$flow > 0, ]

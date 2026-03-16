@@ -12,13 +12,14 @@ as_network(
 )
 }
 \arguments{
-\item{edge_list}{A data.frame or data.table with at least \code{from} and \code{to}
-columns (integer indices or character names).}
+\item{edge_list}{A data.frame or data.table with at least \code{from}
+and \code{to} columns (integer indices or character names).}
 
-\item{vertex_data}{Optional data.frame of vertex attributes. Must contain
-a \code{name} column.}
+\item{vertex_data}{Optional data.frame of vertex attributes. Must
+contain a \code{name} column.}
 
-\item{weight_mode}{Edge weighting mode (\code{"binary"} or \code{"weighted"}).}
+\item{weight_mode}{Edge weighting mode (\code{"binary"} or
+\code{"weighted"}).}
 
 \item{directed}{Logical. Create a directed graph? Default FALSE.}
 }

@@ -10,7 +10,8 @@ as_edge_list(graph)
 \item{graph}{An igraph object.}
 }
 \value{
-A data.table with edge attributes including \code{from} and \code{to}.
+A data.table with edge attributes including \code{from} and
+\code{to}.
 }
 \description{
 Convert an igraph object to an edge list
