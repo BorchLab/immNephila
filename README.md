@@ -2,12 +2,12 @@
 
 <!-- badges: start -->
 [![R-CMD-check](https://github.com/BorchLab/immNephila/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/BorchLab/immNephila/actions/workflows/R-CMD-check.yaml)
-[![test-coverage](https://github.com/BorchLab/immNephila/actions/workflows/test-coverage.yaml/badge.svg)](https://github.com/BorchLab/immNephila/actions/workflows/test-coverage.yaml)
+[![Codecov test coverage](https://codecov.io/gh/BorchLab/immNephila/graph/badge.svg)](https://app.codecov.io/gh/BorchLab/immNephila)
 <!-- badges: end -->
 
-## Introduction
+### Introduction
 
-<img align="right" src="https://github.com/ncborcherding/immNephila/blob/main/www/immnephia_hex.png" width="305" height="352">
+<img align="right" src="https://github.com/ncborcherding/immNephila/blob/main/www/immnephila_hex.png" width="305" height="352">
 
 immNephila constructs TCR/BCR sequence-similarity networks with pluggable edge weight modes (binary, weighted), extracts topological features at multiple resolutions via PAGA-style graph abstraction, and computes repertoire-level distances via optimal transport. Designed to extend [immApex](https://github.com/BorchLab/immApex) network construction with biophysically motivated metrics and hierarchical community analysis.
 
