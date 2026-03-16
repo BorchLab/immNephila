@@ -3,11 +3,26 @@
 #' Construct a reference graph from the union of all unique clonotypes
 #' across patients and timepoints.
 #'
-#' @param cohort_data A data.frame containing ALL repertoire data across
-#'   patients/timepoints.
+#' @param cohort_data Input repertoire data covering all samples.
+#'
+#'   Accepted formats:
+#'   \itemize{
+#'     \item A \code{data.frame} or \code{data.table} with columns for CDR3
+#'       sequences, V gene, sample ID, and (optionally) counts.
+#'     \item A \strong{Seurat} or \strong{SingleCellExperiment} object.
+#'       Requires \code{group.by} to identify samples.
+#'     \item The output of \code{scRepertoire::combineTCR()} or
+#'       \code{scRepertoire::combineBCR()}. Sample identities are derived
+#'       from list element names.
+#'   }
+#' @param chains Chain to extract for single-cell or scRepertoire input
+#'   (default \code{"TRB"}).
+#' @param group.by Metadata column in single-cell objects to use as
+#'   sample identifier.
 #' @param seq_col Column name for CDR3 sequences.
 #' @param v_col Column name for V gene annotations.
-#' @param sample_col Column identifying which sample each sequence belongs to.
+#' @param sample_col Column identifying which sample each sequence
+#'   belongs to.
 #' @param count_col Optional column for clonotype counts.
 #' @param method Distance metric (passed to [build_network()]).
 #' @param threshold Distance threshold (passed to [build_network()]).
@@ -16,8 +31,8 @@
 #' @param verbose Print progress?
 #'
 #' @return An igraph object representing the cohort-level reference graph
-#'   with a `samples` vertex attribute listing which samples contain each
-#'   clonotype.
+#'   with a \code{samples} vertex attribute listing which samples contain
+#'   each clonotype.
 #' @export
 #'
 #' @examples
@@ -26,6 +41,8 @@
 #'                             filter_v = FALSE, verbose = FALSE)
 #' rg
 build_reference_graph <- function(cohort_data,
+                                  chains = "TRB",
+                                  group.by = NULL,
                                   seq_col = "cdr3_aa",
                                   v_col = "v_gene",
                                   sample_col = "sample_id",
@@ -38,6 +55,15 @@ build_reference_graph <- function(cohort_data,
                                   verbose = TRUE) {
   method <- match.arg(method)
   weight_mode <- match.arg(weight_mode)
+
+  # Extract and standardise input from diverse sources
+  if (.needs_extraction(cohort_data)) {
+    cohort_data <- .extract_input(
+      cohort_data, chains = chains, group.by = group.by
+    )
+  } else if (is.data.frame(cohort_data)) {
+    cohort_data <- .standardize_colnames(as.data.frame(cohort_data))
+  }
 
   if (!sample_col %in% names(cohort_data)) {
     stop("Column '", sample_col, "' not found in data.", call. = FALSE)
@@ -157,8 +183,12 @@ compute_graph_distances <- function(ref_graph,
 #' Create a probability distribution over reference graph nodes from
 #' a patient's clonotype frequencies.
 #'
-#' @param patient_data data.frame for one patient/timepoint.
+#' @param patient_data Input repertoire data for one patient/timepoint.
+#'   Accepts the same formats as [build_network()]: data.frame, Seurat,
+#'   SingleCellExperiment, or combineTCR/combineBCR list.
 #' @param ref_graph Cohort reference graph from [build_reference_graph()].
+#' @param chains Chain to extract (default \code{"TRB"}). See
+#'   [build_network()].
 #' @param seq_col Column name for CDR3 sequences.
 #' @param v_col Column name for V genes.
 #' @param count_col Optional column for counts.
@@ -178,6 +208,7 @@ compute_graph_distances <- function(ref_graph,
 #' sum(dist)  # should be ~1
 map_repertoire_distribution <- function(patient_data,
                                         ref_graph,
+                                        chains = "TRB",
                                         seq_col = "cdr3_aa",
                                         v_col = "v_gene",
                                         count_col = NULL,
@@ -185,6 +216,13 @@ map_repertoire_distribution <- function(patient_data,
                                         normalize = TRUE) {
   if (!igraph::is_igraph(ref_graph)) {
     stop("`ref_graph` must be an igraph object.", call. = FALSE)
+  }
+
+  # Extract and standardise input
+  if (.needs_extraction(patient_data)) {
+    patient_data <- .extract_input(patient_data, chains = chains)
+  } else if (is.data.frame(patient_data)) {
+    patient_data <- .standardize_colnames(as.data.frame(patient_data))
   }
 
   ref_seqs <- igraph::vertex_attr(ref_graph, "cdr3_aa")

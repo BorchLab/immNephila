@@ -6,6 +6,8 @@
 \usage{
 build_reference_graph(
   cohort_data,
+  chains = "TRB",
+  group.by = NULL,
   seq_col = "cdr3_aa",
   v_col = "v_gene",
   sample_col = "sample_id",
@@ -18,14 +20,31 @@ build_reference_graph(
 )
 }
 \arguments{
-\item{cohort_data}{A data.frame containing ALL repertoire data across
-patients/timepoints.}
+\item{cohort_data}{Input repertoire data covering all samples.
+
+Accepted formats:
+\itemize{
+\item A \code{data.frame} or \code{data.table} with columns for CDR3
+sequences, V gene, sample ID, and (optionally) counts.
+\item A \strong{Seurat} or \strong{SingleCellExperiment} object.
+Requires \code{group.by} to identify samples.
+\item The output of \code{scRepertoire::combineTCR()} or
+\code{scRepertoire::combineBCR()}. Sample identities are derived
+from list element names.
+}}
+
+\item{chains}{Chain to extract for single-cell or scRepertoire input
+(default \code{"TRB"}).}
+
+\item{group.by}{Metadata column in single-cell objects to use as
+sample identifier.}
 
 \item{seq_col}{Column name for CDR3 sequences.}
 
 \item{v_col}{Column name for V gene annotations.}
 
-\item{sample_col}{Column identifying which sample each sequence belongs to.}
+\item{sample_col}{Column identifying which sample each sequence
+belongs to.}
 
 \item{count_col}{Optional column for clonotype counts.}
 
@@ -41,8 +60,8 @@ patients/timepoints.}
 }
 \value{
 An igraph object representing the cohort-level reference graph
-with a \code{samples} vertex attribute listing which samples contain each
-clonotype.
+with a \code{samples} vertex attribute listing which samples contain
+each clonotype.
 }
 \description{
 Construct a reference graph from the union of all unique clonotypes

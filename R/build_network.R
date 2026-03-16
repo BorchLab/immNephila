@@ -4,7 +4,28 @@
 #' Edges connect sequences whose pairwise distance is within a specified
 #' threshold, with optional V-gene partitioning for computational efficiency.
 #'
-#' @param data A data.frame or data.table containing TCR/BCR repertoire data.
+#' @param data Input repertoire data.
+#'
+#'   Accepted formats:
+#'   \itemize{
+#'     \item A \code{data.frame} or \code{data.table} with columns for CDR3
+#'       sequences and (optionally) V gene, count, and sample metadata.
+#'       Column names are automatically standardised from common conventions
+#'       (scRepertoire, AIRR, immApex).
+#'     \item A \strong{Seurat} or \strong{SingleCellExperiment} object
+#'       containing TCR/BCR annotations in the cell metadata. CDR3 and V gene
+#'       information is extracted via \code{immApex::getIR()}.
+#'     \item The output of \code{scRepertoire::combineTCR()} or
+#'       \code{scRepertoire::combineBCR()} (a named list of data.frames).
+#'       Sample identities are derived from list names.
+#'   }
+#' @param chains Chain to extract when \code{data} is a Seurat,
+#'   SingleCellExperiment, or combineTCR/combineBCR list: \code{"TRB"}
+#'   (default), \code{"TRA"}, \code{"Heavy"}, or \code{"Light"}. Ignored
+#'   when \code{data} is a data.frame.
+#' @param group.by Metadata column in single-cell objects to use as
+#'   sample identifier (e.g. \code{"orig.ident"}). Ignored for data.frame
+#'   input. The extracted column is mapped to the \code{sample_id} column.
 #' @param seq_col Column name for CDR3 amino acid sequences (character).
 #' @param v_col Column name for V gene annotations (character).
 #' @param id_col Optional column name for unique clonotype identifiers. If
@@ -13,21 +34,23 @@
 #'   Stored as vertex attribute.
 #' @param filter_v Logical. If TRUE, only compute edges between sequences
 #'   sharing the same V gene. Default TRUE.
-#' @param weight_mode Edge weighting strategy: `"binary"` (unweighted,
-#'   presence/absence) or `"weighted"` (continuous weights = 1 - normalized
-#'   distance).
-#' @param threshold Distance threshold for edge inclusion. For normalized
+#' @param weight_mode Edge weighting strategy: \code{"binary"} (unweighted,
+#'   presence/absence) or \code{"weighted"} (continuous weights = 1 -
+#'   normalised distance).
+#' @param threshold Distance threshold for edge inclusion. For normalised
 #'   metrics, on \[0, 1\] scale (default 0.1). Sequences with distance
 #'   <= threshold are connected.
-#' @param method Distance metric: `"normalized_levenshtein"` (default),
-#'   `"levenshtein"`, or `"hamming"`.
+#' @param method Distance metric: \code{"normalized_levenshtein"} (default),
+#'   \code{"levenshtein"}, or \code{"hamming"}.
 #' @param self_loops Logical. Include self-loops? Default FALSE.
 #' @param verbose Logical. Print progress messages? Default TRUE.
 #'
-#' @return An `igraph` object with vertex attributes (`name`, `cdr3_aa`,
-#'   `v_gene`, `count`, `seq_length`), edge attributes (`distance`, `weight`,
-#'   `method`), and graph attributes (`weight_mode`, `threshold`, `method`,
-#'   `n_input_sequences`, `filter_v`, `build_date`, `immNephila_version`).
+#' @return An \code{igraph} object with vertex attributes (\code{name},
+#'   \code{cdr3_aa}, \code{v_gene}, \code{count}, \code{seq_length}),
+#'   edge attributes (\code{distance}, \code{weight}, \code{method}), and
+#'   graph attributes (\code{weight_mode}, \code{threshold}, \code{method},
+#'   \code{n_input_sequences}, \code{filter_v}, \code{build_date},
+#'   \code{immNephila_version}).
 #'
 #' @export
 #'
@@ -37,6 +60,8 @@
 #' g <- build_network(sub, weight_mode = "binary", threshold = 0.15)
 #' g
 build_network <- function(data,
+                          chains = "TRB",
+                          group.by = NULL,
                           seq_col = "cdr3_aa",
                           v_col = "v_gene",
                           id_col = NULL,
@@ -50,6 +75,18 @@ build_network <- function(data,
                           verbose = TRUE) {
   weight_mode <- match.arg(weight_mode)
   method <- match.arg(method)
+
+  # Extract and standardise input from diverse sources
+  if (.needs_extraction(data)) {
+    data <- .extract_input(data, chains = chains, group.by = group.by)
+  } else if (is.data.frame(data)) {
+    data <- .standardize_colnames(as.data.frame(data))
+  } else {
+    stop("Unsupported input type: ", paste(class(data), collapse = "/"),
+         ". Expected a data.frame, Seurat object, ",
+         "SingleCellExperiment object, or combineTCR/combineBCR list.",
+         call. = FALSE)
+  }
 
   dt <- validate_input(data, seq_col = seq_col, v_col = v_col,
                         id_col = id_col, count_col = count_col,
@@ -286,8 +323,14 @@ build_edge_list <- function(sequences,
 
 #' Compute edges using immApex backend
 #'
+#' Calls \code{immApex::buildNetwork()} to compute pairwise distances
+#' and returns edges within the specified distance threshold.
+#' immApex versions may interpret the threshold parameter as either a
+#' distance cutoff or a similarity cutoff, so we always re-filter the
+#' returned edges ourselves to guarantee \code{distance <= threshold}.
+#'
 #' @param seqs Character vector of sequences.
-#' @param threshold Numeric threshold.
+#' @param threshold Numeric distance threshold.
 #' @param method Distance method name.
 #' @param normalize immApex normalize parameter.
 #' @return data.table with from, to, distance columns or NULL.
@@ -320,7 +363,30 @@ build_edge_list <- function(sequences,
   if (!"distance" %in% names(el) && "weight" %in% names(el)) {
     names(el)[names(el) == "weight"] <- "distance"
   }
-  data.table::as.data.table(el)
+  el <- data.table::as.data.table(el)
+
+  # Ensure distances are normalised for normalized_levenshtein
+  # immApex with normalize="maxlen" should already return normalised
+  # values, but if the column contains raw edit distances, normalise now.
+  if (method == "normalized_levenshtein" && "distance" %in% names(el)) {
+    max_dist <- max(el$distance, na.rm = TRUE)
+    if (max_dist > 1) {
+      # Distances are raw counts; normalise by max sequence length
+      len_from <- nchar(seqs[as.integer(el$from)])
+      len_to   <- nchar(seqs[as.integer(el$to)])
+      max_len  <- pmax(len_from, len_to)
+      max_len[max_len == 0] <- 1
+      el$distance <- el$distance / max_len
+    }
+  }
+
+  # Enforce distance <= threshold regardless of how immApex filtered
+  if ("distance" %in% names(el)) {
+    el <- el[el$distance <= threshold]
+  }
+
+  if (nrow(el) == 0) return(NULL)
+  el
 }
 
 

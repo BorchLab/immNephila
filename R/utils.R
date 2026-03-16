@@ -2,7 +2,11 @@
 
 #' Validate input data for network construction
 #'
-#' @param data A data.frame or data.table.
+#' Accepts a data.frame (already standardised) and checks that required
+#' columns exist, removes NA/empty sequences, and validates amino acid
+#' content.
+#'
+#' @param data A data.frame or data.table with standardised column names.
 #' @param seq_col Column name for CDR3 sequences.
 #' @param v_col Column name for V gene annotations.
 #' @param id_col Optional column name for clonotype IDs.

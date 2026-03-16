@@ -88,7 +88,7 @@ plot_network <- function(graph,
                                      repel = TRUE, size = 2)
   }
 
-  p <- p + ggraph::theme_graph()
+  p <- p + ggraph::theme_graph(base_family = "")
   if (!is.null(title)) p <- p + ggplot2::ggtitle(title)
   p
 }
@@ -290,7 +290,7 @@ plot_paga_graph <- function(paga_graph,
     )
   }
 
-  p <- p + ggraph::theme_graph()
+  p <- p + ggraph::theme_graph(base_family = "")
   if (!is.null(title)) p <- p + ggplot2::ggtitle(title)
   p
 }
@@ -362,7 +362,7 @@ plot_transport <- function(transport_result,
   p <- ggraph::ggraph(graph, layout = layout) +
     ggraph::geom_edge_link(alpha = 0.1) +
     ggraph::geom_node_point(color = "steelblue", size = 3) +
-    ggraph::theme_graph()
+    ggraph::theme_graph(base_family = "")
 
   if (!is.null(title)) p <- p + ggplot2::ggtitle(title)
   p

@@ -6,6 +6,8 @@
 \usage{
 build_network(
   data,
+  chains = "TRB",
+  group.by = NULL,
   seq_col = "cdr3_aa",
   v_col = "v_gene",
   id_col = NULL,
@@ -19,7 +21,30 @@ build_network(
 )
 }
 \arguments{
-\item{data}{A data.frame or data.table containing TCR/BCR repertoire data.}
+\item{data}{Input repertoire data.
+
+Accepted formats:
+\itemize{
+\item A \code{data.frame} or \code{data.table} with columns for CDR3
+sequences and (optionally) V gene, count, and sample metadata.
+Column names are automatically standardised from common conventions
+(scRepertoire, AIRR, immApex).
+\item A \strong{Seurat} or \strong{SingleCellExperiment} object
+containing TCR/BCR annotations in the cell metadata. CDR3 and V gene
+information is extracted via \code{immApex::getIR()}.
+\item The output of \code{scRepertoire::combineTCR()} or
+\code{scRepertoire::combineBCR()} (a named list of data.frames).
+Sample identities are derived from list names.
+}}
+
+\item{chains}{Chain to extract when \code{data} is a Seurat,
+SingleCellExperiment, or combineTCR/combineBCR list: \code{"TRB"}
+(default), \code{"TRA"}, \code{"Heavy"}, or \code{"Light"}. Ignored
+when \code{data} is a data.frame.}
+
+\item{group.by}{Metadata column in single-cell objects to use as
+sample identifier (e.g. \code{"orig.ident"}). Ignored for data.frame
+input. The extracted column is mapped to the \code{sample_id} column.}
 
 \item{seq_col}{Column name for CDR3 amino acid sequences (character).}
 
@@ -35,10 +60,10 @@ Stored as vertex attribute.}
 sharing the same V gene. Default TRUE.}
 
 \item{weight_mode}{Edge weighting strategy: \code{"binary"} (unweighted,
-presence/absence) or \code{"weighted"} (continuous weights = 1 - normalized
-distance).}
+presence/absence) or \code{"weighted"} (continuous weights = 1 -
+normalised distance).}
 
-\item{threshold}{Distance threshold for edge inclusion. For normalized
+\item{threshold}{Distance threshold for edge inclusion. For normalised
 metrics, on [0, 1] scale (default 0.1). Sequences with distance
 <= threshold are connected.}
 
@@ -50,10 +75,12 @@ metrics, on [0, 1] scale (default 0.1). Sequences with distance
 \item{verbose}{Logical. Print progress messages? Default TRUE.}
 }
 \value{
-An \code{igraph} object with vertex attributes (\code{name}, \code{cdr3_aa},
-\code{v_gene}, \code{count}, \code{seq_length}), edge attributes (\code{distance}, \code{weight},
-\code{method}), and graph attributes (\code{weight_mode}, \code{threshold}, \code{method},
-\code{n_input_sequences}, \code{filter_v}, \code{build_date}, \code{immNephila_version}).
+An \code{igraph} object with vertex attributes (\code{name},
+\code{cdr3_aa}, \code{v_gene}, \code{count}, \code{seq_length}),
+edge attributes (\code{distance}, \code{weight}, \code{method}), and
+graph attributes (\code{weight_mode}, \code{threshold}, \code{method},
+\code{n_input_sequences}, \code{filter_v}, \code{build_date},
+\code{immNephila_version}).
 }
 \description{
 Constructs a TCR/BCR sequence-similarity network as an igraph object.

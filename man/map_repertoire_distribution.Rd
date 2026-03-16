@@ -7,6 +7,7 @@
 map_repertoire_distribution(
   patient_data,
   ref_graph,
+  chains = "TRB",
   seq_col = "cdr3_aa",
   v_col = "v_gene",
   count_col = NULL,
@@ -15,9 +16,14 @@ map_repertoire_distribution(
 )
 }
 \arguments{
-\item{patient_data}{data.frame for one patient/timepoint.}
+\item{patient_data}{Input repertoire data for one patient/timepoint.
+Accepts the same formats as \code{\link[=build_network]{build_network()}}: data.frame, Seurat,
+SingleCellExperiment, or combineTCR/combineBCR list.}
 
 \item{ref_graph}{Cohort reference graph from \code{\link[=build_reference_graph]{build_reference_graph()}}.}
+
+\item{chains}{Chain to extract (default \code{"TRB"}). See
+\code{\link[=build_network]{build_network()}}.}
 
 \item{seq_col}{Column name for CDR3 sequences.}
 

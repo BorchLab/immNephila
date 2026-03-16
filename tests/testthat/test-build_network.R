@@ -229,7 +229,7 @@ test_that("build_network errors on empty data", {
 
 test_that("build_network errors on non-data.frame", {
   expect_error(build_network("not_a_df", filter_v = FALSE),
-               "must be a data.frame")
+               "Unsupported input type")
 })
 
 test_that("build_network hamming method requires equal-length sequences", {

@@ -16,8 +16,6 @@ knitr::opts_chunk$set(
   tidy = FALSE
 )
 library(BiocStyle)
-## Set default font for ggraph to avoid 'Arial Narrow' issues
-ggraph::set_graph_style(family = "sans")
 ```
 
 ## Overview
