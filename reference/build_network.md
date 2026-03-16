@@ -90,18 +90,18 @@ data(nephila_example)
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 g <- build_network(sub, weight_mode = "binary", threshold = 0.15)
 #> Building network: 94 unique sequences (94 input rows)
-#> Network: 94 nodes, 77 edges
+#> Network: 94 nodes, 523 edges
 g
-#> IGRAPH 0dc139b UNW- 94 77 -- 
+#> IGRAPH c160a47 UNW- 94 523 -- 
 #> + attr: weight_mode (g/c), threshold (g/n), method (g/c),
 #> | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),
 #> | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),
 #> | seq_length (v/n), v_gene (v/c), distance (e/n), v_gene (e/c), weight
 #> | (e/n)
-#> + edges from 0dc139b (vertex names):
-#>  [1] 8 --9  8 --10 8 --11 8 --12 8 --13 8 --14 8 --15 9 --15 10--12 10--13
-#> [11] 10--14 10--15 11--13 12--13 12--14 12--15 13--14 13--15 14--15 32--33
-#> [21] 32--34 59--60 68--71 72--73 72--74 16--17 16--18 16--19 16--20 16--21
-#> [31] 16--22 21--22 23--24 23--25 26--27 26--28 26--29 26--30 26--31 28--29
+#> + edges from c160a47 (vertex names):
+#>  [1] 8 --9  8 --10 8 --11 8 --12 8 --13 8 --14 8 --15 8 --32 8 --33 8 --34
+#> [11] 8 --59 8 --60 8 --68 8 --69 8 --70 8 --71 8 --72 8 --73 8 --74 9 --10
+#> [21] 9 --11 9 --12 9 --13 9 --14 9 --15 9 --32 9 --33 9 --34 9 --59 9 --60
+#> [31] 9 --68 9 --69 9 --70 9 --71 9 --72 9 --73 9 --74 10--11 10--12 10--13
 #> + ... omitted several edges
 ```

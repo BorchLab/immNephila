@@ -40,10 +40,10 @@ data(nephila_example)
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 g <- build_network(sub, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
 public_hubs(g, top_n = 5)
-#>   name degree  betweenness   pagerank         cdr3_aa count
-#> 1    8      7 0.0011687705 0.01882029 CASRCLNKACCMQCF     1
-#> 2   13      6 0.0004675082 0.01606359 CASRCVNKACCMQCF     1
-#> 3   15      6 0.0004675082 0.01606359 CASRCLNKADCMQCF     1
-#> 4   16      6 0.0032725573 0.03706919 CASCLFLTTFDQQAF     1
-#> 5   10      5 0.0000000000 0.01331018 CASRCLNKACCMCCF     1
+#>   name degree betweenness  pagerank           cdr3_aa count
+#> 1    1     93           0 0.0106383 CASAPQFKSMLLAWTQF     1
+#> 2    2     93           0 0.0106383 CASAPQFCSMLLAWTQF     1
+#> 3    3     93           0 0.0106383 CASAQQFKSMLLAWTQF     1
+#> 4    4     93           0 0.0106383 CASRGRMFSTTVCGGGF     1
+#> 5    5     93           0 0.0106383 CASRGRGFSTYVCGGGF     1
 ```

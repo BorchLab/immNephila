@@ -11,6 +11,7 @@ repertoire-level distances via optimal transport.
 
 ``` r
 library(immNephila)
+set.seed(42)
 data(nephila_example)
 head(nephila_example)
 #>             cdr3_aa  v_gene count      sample_id timepoint  group
@@ -38,19 +39,19 @@ g_binary <- build_network(sub,
                           threshold = 0.15,
                           filter_v = FALSE)
 #> Building network: 94 unique sequences (94 input rows)
-#> Network: 94 nodes, 77 edges
+#> Network: 94 nodes, 4371 edges
 g_binary
-#> IGRAPH 1652d5e UNW- 94 77 -- 
+#> IGRAPH 409cfbe UNW- 94 4371 -- 
 #> + attr: weight_mode (g/c), threshold (g/n), method (g/c),
 #> | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),
 #> | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),
 #> | seq_length (v/n), distance (e/n), weight (e/n)
-#> + edges from 1652d5e (vertex names):
-#>  [1] 68--71 72--73 72--74 75--76 75--77 75--78 76--78 79--80 79--81 79--82
-#> [11] 80--81 1 --2  1 --3  2 --3  4 --5  4 --6  4 --7  5 --7  8 --9  8 --10
-#> [21] 8 --11 8 --12 8 --13 8 --14 8 --15 9 --15 10--12 10--13 10--14 10--15
-#> [31] 11--13 12--13 12--14 12--15 13--14 13--15 14--15 16--17 16--18 16--19
-#> [41] 16--20 16--21 16--22 21--22 23--24 23--25 26--27 26--28 26--29 26--30
+#> + edges from 409cfbe (vertex names):
+#>  [1] 65--66 65--67 65--68 65--69 65--70 65--71 65--72 65--73 65--74 65--75
+#> [11] 65--76 65--77 65--78 65--79 65--80 65--81 65--82 65--83 65--84 65--85
+#> [21] 65--86 65--87 65--88 65--89 65--90 65--91 65--92 65--93 65--94 66--67
+#> [31] 66--68 66--69 66--70 66--71 66--72 66--73 66--74 66--75 66--76 66--77
+#> [41] 66--78 66--79 66--80 66--81 66--82 66--83 66--84 66--85 66--86 66--87
 #> + ... omitted several edges
 ```
 
@@ -62,19 +63,19 @@ g_weighted <- build_network(sub,
                             threshold = 0.15,
                             filter_v = FALSE)
 #> Building network: 94 unique sequences (94 input rows)
-#> Network: 94 nodes, 77 edges
+#> Network: 94 nodes, 4371 edges
 g_weighted
-#> IGRAPH 7b2adb4 UNW- 94 77 -- 
+#> IGRAPH e38ee00 UNW- 94 4371 -- 
 #> + attr: weight_mode (g/c), threshold (g/n), method (g/c),
 #> | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),
 #> | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),
 #> | seq_length (v/n), distance (e/n), weight (e/n)
-#> + edges from 7b2adb4 (vertex names):
-#>  [1] 68--71 72--73 72--74 75--76 75--77 75--78 76--78 79--80 79--81 79--82
-#> [11] 80--81 1 --2  1 --3  2 --3  4 --5  4 --6  4 --7  5 --7  8 --9  8 --10
-#> [21] 8 --11 8 --12 8 --13 8 --14 8 --15 9 --15 10--12 10--13 10--14 10--15
-#> [31] 11--13 12--13 12--14 12--15 13--14 13--15 14--15 16--17 16--18 16--19
-#> [41] 16--20 16--21 16--22 21--22 23--24 23--25 26--27 26--28 26--29 26--30
+#> + edges from e38ee00 (vertex names):
+#>  [1] 65--66 65--67 65--68 65--69 65--70 65--71 65--72 65--73 65--74 65--75
+#> [11] 65--76 65--77 65--78 65--79 65--80 65--81 65--82 65--83 65--84 65--85
+#> [21] 65--86 65--87 65--88 65--89 65--90 65--91 65--92 65--93 65--94 66--67
+#> [31] 66--68 66--69 66--70 66--71 66--72 66--73 66--74 66--75 66--76 66--77
+#> [41] 66--78 66--79 66--80 66--81 66--82 66--83 66--84 66--85 66--86 66--87
 #> + ... omitted several edges
 ```
 
@@ -102,10 +103,10 @@ s
 #> immNephila Network Summary
 #> ------------------------------ 
 #> Nodes: 94 
-#> Edges: 77 
-#> Density: 0.0176 
-#> Components: 39 
-#> Mean degree: 1.64
+#> Edges: 4371 
+#> Density: 1 
+#> Components: 1 
+#> Mean degree: 93
 ```
 
 ### Identify Hub Nodes
@@ -113,12 +114,12 @@ s
 ``` r
 hubs <- public_hubs(g_weighted, top_n = 5)
 hubs[, c("name", "degree", "cdr3_aa")]
-#>   name degree         cdr3_aa
-#> 1    8      7 CASRCLNKACCMQCF
-#> 2   13      6 CASRCVNKACCMQCF
-#> 3   15      6 CASRCLNKADCMQCF
-#> 4   16      6 CASCLFLTTFDQQAF
-#> 5   10      5 CASRCLNKACCMCCF
+#>   name degree           cdr3_aa
+#> 1    1     93 CASAPQFKSMLLAWTQF
+#> 2    2     93 CASAPQFCSMLLAWTQF
+#> 3    3     93 CASAQQFKSMLLAWTQF
+#> 4    4     93 CASRGRMFSTTVCGGGF
+#> 5    5     93 CASRGRGFSTYVCGGGF
 ```
 
 ## Visualization
@@ -163,12 +164,12 @@ comp <- compare_networks(stable = g1,
                          rejection = g2, 
                          metrics = "basic")
 comp
-#>     network n_nodes n_edges    density n_components largest_component_fraction
-#> 1    stable      94      77 0.01761611           39                 0.08510638
-#> 2 rejection      89      71 0.01813075           40                 0.07865169
+#>     network n_nodes n_edges density n_components largest_component_fraction
+#> 1    stable      94    4371       1            1                          1
+#> 2 rejection      89    3916       1            1                          1
 #>   mean_degree median_degree degree_entropy
-#> 1    1.638298             1       2.302487
-#> 2    1.595506             1       2.232855
+#> 1          93            93              0
+#> 2          88            88              0
 ```
 
 ## Multi-Resolution PAGA Analysis
@@ -186,9 +187,9 @@ comm
 #> ------------------------- 
 #> Method: leiden 
 #> Resolution: 1 
-#> Communities: 39 
-#> Modularity: 0.8973 
-#> Sizes: 8, 7, 6, 5, 4, 4, 4, 4, 4, 3, ...
+#> Communities: 6 
+#> Modularity: -0.0088 
+#> Sizes: 22, 20, 16, 16, 11, 9
 ```
 
 ``` r
@@ -198,11 +199,11 @@ pg <- build_paga_graph(g_weighted,
                        comm$membership, 
                        threshold = 0.5)
 pg
-#> IGRAPH e1bea1d UN-- 39 0 -- 
+#> IGRAPH fdfbc39 UN-- 6 0 -- 
 #> + attr: threshold (g/n), n_fine_nodes (g/n), n_fine_edges (g/n), name
 #> | (v/c), community_id (v/n), size (v/n), mean_count (v/n),
 #> | degree_entropy (v/n), connectivity (e/n)
-#> + edges from e1bea1d (vertex names):
+#> + edges from fdfbc39 (vertex names):
 ```
 
 ### Multi-Resolution Features
@@ -215,10 +216,10 @@ mr <- multires_paga_features(g_weighted,
 mr
 #> immNephila Multi-Resolution PAGA Features
 #> ---------------------------------------- 
-#> resolution_0.1: 39 communities
-#> resolution_1: 39 communities
+#> resolution_0.1: 1 communities
+#> resolution_1: 5 communities
 #> Hierarchical consistency (ARI):
-#>   1
+#>   0
 ```
 
 ### Hierarchical Consistency
@@ -259,17 +260,17 @@ rg <- build_reference_graph(nephila_example,
                             filter_v = FALSE, 
                             verbose = FALSE)
 rg
-#> IGRAPH bc74ad7 UNW- 785 902 -- 
+#> IGRAPH b3e39e2 UNW- 785 307720 -- 
 #> + attr: weight_mode (g/c), threshold (g/n), method (g/c),
 #> | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),
 #> | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),
 #> | seq_length (v/n), samples (v/x), distance (e/n), weight (e/n)
-#> + edges from bc74ad7 (vertex names):
-#>  [1] 1 --2   1 --3   2 --3   4 --5   4 --6   4 --7   4 --105 4 --106 4 --107
-#> [10] 4 --108 4 --109 5 --7   5 --107 7 --105 7 --107 8 --9   8 --10  8 --11 
-#> [19] 8 --12  8 --13  8 --14  8 --15  9 --15  10--12  10--13  10--14  10--15 
-#> [28] 11--13  12--13  12--14  12--15  13--14  13--15  14--15  16--17  16--18 
-#> [37] 16--19  16--20  16--21  16--22  16--112 16--113 19--113 21--22  21--112
+#> + edges from b3e39e2 (vertex names):
+#>  [1] 65--66  65--67  65--68  65--69  65--70  65--71  65--72  65--73  65--74 
+#> [10] 65--75  65--76  65--77  65--78  65--79  65--80  65--81  65--82  65--83 
+#> [19] 65--84  65--85  65--86  65--87  65--88  65--89  65--90  65--91  65--92 
+#> [28] 65--93  65--94  65--95  65--96  65--97  65--98  65--99  65--100 65--101
+#> [37] 65--102 65--103 65--104 65--105 65--106 65--107 65--108 65--109 65--110
 #> + ... omitted several edges
 ```
 
@@ -294,7 +295,7 @@ w <- repertoire_wasserstein(d_pre,
                             method = "sinkhorn", 
                             epsilon = 0.1)
 cat("Wasserstein distance:", w$distance, "\n")
-#> Wasserstein distance: 6.085794
+#> Wasserstein distance: 0.8981136
 ```
 
 ### Longitudinal Transport Decomposition
@@ -308,8 +309,8 @@ lt <- longitudinal_transport(d_pre,
 lt
 #> immNephila Transport Result
 #> ------------------------------ 
-#> Total Wasserstein cost: 6.0858 
-#> Persistent fraction: 0.066 
+#> Total Wasserstein cost: 0.8981 
+#> Persistent fraction: 0.102 
 #> Short-range fraction: 1 
 #> Long-range fraction: 0
 ```
@@ -320,11 +321,11 @@ lt
 tf <- transport_features(lt)
 tf
 #>    total_wasserstein  persistent_fraction short_range_fraction 
-#>         6.085794e+00         6.566927e-02         1.000000e+00 
+#>         8.981136e-01         1.018864e-01         1.000000e+00 
 #>  long_range_fraction         flow_entropy             max_flow 
-#>         0.000000e+00         1.134989e+01         1.061798e-02 
+#>         0.000000e+00         1.230576e+01         1.018864e-02 
 #>       n_active_flows 
-#>         6.383000e+03
+#>         8.460000e+03
 ```
 
 ## Filtering and Export
@@ -334,7 +335,7 @@ g_filt <- filter_network(g_weighted,
                          min_degree = 2)
 cat("Filtered:", igraph::vcount(g_filt), "nodes,",
     igraph::ecount(g_filt), "edges\n")
-#> Filtered: 41 nodes, 46 edges
+#> Filtered: 94 nodes, 4371 edges
 ```
 
 ``` r
@@ -393,7 +394,7 @@ sessionInfo()
 #> [41] cli_3.6.5                   rmarkdown_2.30             
 #> [43] ragg_1.5.1                  generics_0.1.4             
 #> [45] stringdist_0.9.17           httr_1.4.8                 
-#> [47] immApex_1.4.4               cachem_1.1.0               
+#> [47] immApex_1.4.3               cachem_1.1.0               
 #> [49] ggforce_0.5.0               stringr_1.6.0              
 #> [51] parallel_4.5.3              rvest_1.0.5                
 #> [53] BiocManager_1.30.27         XVector_0.50.0             

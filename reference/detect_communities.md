@@ -11,8 +11,7 @@ detect_communities(
   method = c("leiden", "louvain", "walktrap"),
   resolution = 1,
   objective = c("cpm", "modularity"),
-  n_iterations = 10,
-  seed = 42
+  n_iterations = 10
 )
 ```
 
@@ -44,10 +43,6 @@ detect_communities(
 
   Number of Leiden iterations.
 
-- seed:
-
-  Random seed for reproducibility.
-
 ## Value
 
 A named list of class `"immNephila_communities"` with elements:
@@ -67,6 +62,6 @@ comm
 #> Method: leiden 
 #> Resolution: 1 
 #> Communities: 94 
-#> Modularity: -0.02 
+#> Modularity: -0.0106 
 #> Sizes: 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ...
 ```

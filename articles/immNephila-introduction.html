@@ -78,6 +78,7 @@ repertoire-level distances via optimal transport.</p>
 </h2>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/BorchLab/immNephila" class="external-link">immNephila</a></span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">42</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="va">nephila_example</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">nephila_example</span><span class="op">)</span></span>
 <span><span class="co">#&gt;             cdr3_aa  v_gene count      sample_id timepoint  group</span></span>
@@ -104,19 +105,19 @@ repertoire-level distances via optimal transport.</p>
 <span>                          threshold <span class="op">=</span> <span class="fl">0.15</span>,</span>
 <span>                          filter_v <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span><span class="co">#&gt; Building network: 94 unique sequences (94 input rows)</span></span>
-<span><span class="co">#&gt; Network: 94 nodes, 77 edges</span></span>
+<span><span class="co">#&gt; Network: 94 nodes, 4371 edges</span></span>
 <span><span class="va">g_binary</span></span>
-<span><span class="co">#&gt; IGRAPH 1652d5e UNW- 94 77 -- </span></span>
+<span><span class="co">#&gt; IGRAPH 409cfbe UNW- 94 4371 -- </span></span>
 <span><span class="co">#&gt; + attr: weight_mode (g/c), threshold (g/n), method (g/c),</span></span>
 <span><span class="co">#&gt; | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),</span></span>
 <span><span class="co">#&gt; | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),</span></span>
 <span><span class="co">#&gt; | seq_length (v/n), distance (e/n), weight (e/n)</span></span>
-<span><span class="co">#&gt; + edges from 1652d5e (vertex names):</span></span>
-<span><span class="co">#&gt;  [1] 68--71 72--73 72--74 75--76 75--77 75--78 76--78 79--80 79--81 79--82</span></span>
-<span><span class="co">#&gt; [11] 80--81 1 --2  1 --3  2 --3  4 --5  4 --6  4 --7  5 --7  8 --9  8 --10</span></span>
-<span><span class="co">#&gt; [21] 8 --11 8 --12 8 --13 8 --14 8 --15 9 --15 10--12 10--13 10--14 10--15</span></span>
-<span><span class="co">#&gt; [31] 11--13 12--13 12--14 12--15 13--14 13--15 14--15 16--17 16--18 16--19</span></span>
-<span><span class="co">#&gt; [41] 16--20 16--21 16--22 21--22 23--24 23--25 26--27 26--28 26--29 26--30</span></span>
+<span><span class="co">#&gt; + edges from 409cfbe (vertex names):</span></span>
+<span><span class="co">#&gt;  [1] 65--66 65--67 65--68 65--69 65--70 65--71 65--72 65--73 65--74 65--75</span></span>
+<span><span class="co">#&gt; [11] 65--76 65--77 65--78 65--79 65--80 65--81 65--82 65--83 65--84 65--85</span></span>
+<span><span class="co">#&gt; [21] 65--86 65--87 65--88 65--89 65--90 65--91 65--92 65--93 65--94 66--67</span></span>
+<span><span class="co">#&gt; [31] 66--68 66--69 66--70 66--71 66--72 66--73 66--74 66--75 66--76 66--77</span></span>
+<span><span class="co">#&gt; [41] 66--78 66--79 66--80 66--81 66--82 66--83 66--84 66--85 66--86 66--87</span></span>
 <span><span class="co">#&gt; + ... omitted several edges</span></span></code></pre></div>
 </div>
 <div class="section level3">
@@ -128,19 +129,19 @@ repertoire-level distances via optimal transport.</p>
 <span>                            threshold <span class="op">=</span> <span class="fl">0.15</span>,</span>
 <span>                            filter_v <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span><span class="co">#&gt; Building network: 94 unique sequences (94 input rows)</span></span>
-<span><span class="co">#&gt; Network: 94 nodes, 77 edges</span></span>
+<span><span class="co">#&gt; Network: 94 nodes, 4371 edges</span></span>
 <span><span class="va">g_weighted</span></span>
-<span><span class="co">#&gt; IGRAPH 7b2adb4 UNW- 94 77 -- </span></span>
+<span><span class="co">#&gt; IGRAPH e38ee00 UNW- 94 4371 -- </span></span>
 <span><span class="co">#&gt; + attr: weight_mode (g/c), threshold (g/n), method (g/c),</span></span>
 <span><span class="co">#&gt; | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),</span></span>
 <span><span class="co">#&gt; | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),</span></span>
 <span><span class="co">#&gt; | seq_length (v/n), distance (e/n), weight (e/n)</span></span>
-<span><span class="co">#&gt; + edges from 7b2adb4 (vertex names):</span></span>
-<span><span class="co">#&gt;  [1] 68--71 72--73 72--74 75--76 75--77 75--78 76--78 79--80 79--81 79--82</span></span>
-<span><span class="co">#&gt; [11] 80--81 1 --2  1 --3  2 --3  4 --5  4 --6  4 --7  5 --7  8 --9  8 --10</span></span>
-<span><span class="co">#&gt; [21] 8 --11 8 --12 8 --13 8 --14 8 --15 9 --15 10--12 10--13 10--14 10--15</span></span>
-<span><span class="co">#&gt; [31] 11--13 12--13 12--14 12--15 13--14 13--15 14--15 16--17 16--18 16--19</span></span>
-<span><span class="co">#&gt; [41] 16--20 16--21 16--22 21--22 23--24 23--25 26--27 26--28 26--29 26--30</span></span>
+<span><span class="co">#&gt; + edges from e38ee00 (vertex names):</span></span>
+<span><span class="co">#&gt;  [1] 65--66 65--67 65--68 65--69 65--70 65--71 65--72 65--73 65--74 65--75</span></span>
+<span><span class="co">#&gt; [11] 65--76 65--77 65--78 65--79 65--80 65--81 65--82 65--83 65--84 65--85</span></span>
+<span><span class="co">#&gt; [21] 65--86 65--87 65--88 65--89 65--90 65--91 65--92 65--93 65--94 66--67</span></span>
+<span><span class="co">#&gt; [31] 66--68 66--69 66--70 66--71 66--72 66--73 66--74 66--75 66--76 66--77</span></span>
+<span><span class="co">#&gt; [41] 66--78 66--79 66--80 66--81 66--82 66--83 66--84 66--85 66--86 66--87</span></span>
 <span><span class="co">#&gt; + ... omitted several edges</span></span></code></pre></div>
 </div>
 </div>
@@ -177,22 +178,22 @@ datasets)</li>
 <span><span class="co">#&gt; immNephila Network Summary</span></span>
 <span><span class="co">#&gt; ------------------------------ </span></span>
 <span><span class="co">#&gt; Nodes: 94 </span></span>
-<span><span class="co">#&gt; Edges: 77 </span></span>
-<span><span class="co">#&gt; Density: 0.0176 </span></span>
-<span><span class="co">#&gt; Components: 39 </span></span>
-<span><span class="co">#&gt; Mean degree: 1.64</span></span></code></pre></div>
+<span><span class="co">#&gt; Edges: 4371 </span></span>
+<span><span class="co">#&gt; Density: 1 </span></span>
+<span><span class="co">#&gt; Components: 1 </span></span>
+<span><span class="co">#&gt; Mean degree: 93</span></span></code></pre></div>
 <div class="section level3">
 <h3 id="identify-hub-nodes">Identify Hub Nodes<a class="anchor" aria-label="anchor" href="#identify-hub-nodes"></a>
 </h3>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">hubs</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/public_hubs.html">public_hubs</a></span><span class="op">(</span><span class="va">g_weighted</span>, top_n <span class="op">=</span> <span class="fl">5</span><span class="op">)</span></span>
 <span><span class="va">hubs</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"name"</span>, <span class="st">"degree"</span>, <span class="st">"cdr3_aa"</span><span class="op">)</span><span class="op">]</span></span>
-<span><span class="co">#&gt;   name degree         cdr3_aa</span></span>
-<span><span class="co">#&gt; 1    8      7 CASRCLNKACCMQCF</span></span>
-<span><span class="co">#&gt; 2   13      6 CASRCVNKACCMQCF</span></span>
-<span><span class="co">#&gt; 3   15      6 CASRCLNKADCMQCF</span></span>
-<span><span class="co">#&gt; 4   16      6 CASCLFLTTFDQQAF</span></span>
-<span><span class="co">#&gt; 5   10      5 CASRCLNKACCMCCF</span></span></code></pre></div>
+<span><span class="co">#&gt;   name degree           cdr3_aa</span></span>
+<span><span class="co">#&gt; 1    1     93 CASAPQFKSMLLAWTQF</span></span>
+<span><span class="co">#&gt; 2    2     93 CASAPQFCSMLLAWTQF</span></span>
+<span><span class="co">#&gt; 3    3     93 CASAQQFKSMLLAWTQF</span></span>
+<span><span class="co">#&gt; 4    4     93 CASRGRMFSTTVCGGGF</span></span>
+<span><span class="co">#&gt; 5    5     93 CASRGRGFSTYVCGGGF</span></span></code></pre></div>
 </div>
 </div>
 <div class="section level2">
@@ -231,12 +232,12 @@ datasets)</li>
 <span>                         rejection <span class="op">=</span> <span class="va">g2</span>, </span>
 <span>                         metrics <span class="op">=</span> <span class="st">"basic"</span><span class="op">)</span></span>
 <span><span class="va">comp</span></span>
-<span><span class="co">#&gt;     network n_nodes n_edges    density n_components largest_component_fraction</span></span>
-<span><span class="co">#&gt; 1    stable      94      77 0.01761611           39                 0.08510638</span></span>
-<span><span class="co">#&gt; 2 rejection      89      71 0.01813075           40                 0.07865169</span></span>
+<span><span class="co">#&gt;     network n_nodes n_edges density n_components largest_component_fraction</span></span>
+<span><span class="co">#&gt; 1    stable      94    4371       1            1                          1</span></span>
+<span><span class="co">#&gt; 2 rejection      89    3916       1            1                          1</span></span>
 <span><span class="co">#&gt;   mean_degree median_degree degree_entropy</span></span>
-<span><span class="co">#&gt; 1    1.638298             1       2.302487</span></span>
-<span><span class="co">#&gt; 2    1.595506             1       2.232855</span></span></code></pre></div>
+<span><span class="co">#&gt; 1          93            93              0</span></span>
+<span><span class="co">#&gt; 2          88            88              0</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="multi-resolution-paga-analysis">Multi-Resolution PAGA Analysis<a class="anchor" aria-label="anchor" href="#multi-resolution-paga-analysis"></a>
@@ -253,9 +254,9 @@ represent inter-community connectivity exceeding random expectation.</p>
 <span><span class="co">#&gt; ------------------------- </span></span>
 <span><span class="co">#&gt; Method: leiden </span></span>
 <span><span class="co">#&gt; Resolution: 1 </span></span>
-<span><span class="co">#&gt; Communities: 39 </span></span>
-<span><span class="co">#&gt; Modularity: 0.8973 </span></span>
-<span><span class="co">#&gt; Sizes: 8, 7, 6, 5, 4, 4, 4, 4, 4, 3, ...</span></span></code></pre></div>
+<span><span class="co">#&gt; Communities: 6 </span></span>
+<span><span class="co">#&gt; Modularity: -0.0088 </span></span>
+<span><span class="co">#&gt; Sizes: 22, 20, 16, 16, 11, 9</span></span></code></pre></div>
 <div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">pc</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/paga_connectivity.html">paga_connectivity</a></span><span class="op">(</span><span class="va">g_weighted</span>, </span>
 <span>                        <span class="va">comm</span><span class="op">$</span><span class="va">membership</span><span class="op">)</span></span>
@@ -263,11 +264,11 @@ represent inter-community connectivity exceeding random expectation.</p>
 <span>                       <span class="va">comm</span><span class="op">$</span><span class="va">membership</span>, </span>
 <span>                       threshold <span class="op">=</span> <span class="fl">0.5</span><span class="op">)</span></span>
 <span><span class="va">pg</span></span>
-<span><span class="co">#&gt; IGRAPH e1bea1d UN-- 39 0 -- </span></span>
+<span><span class="co">#&gt; IGRAPH fdfbc39 UN-- 6 0 -- </span></span>
 <span><span class="co">#&gt; + attr: threshold (g/n), n_fine_nodes (g/n), n_fine_edges (g/n), name</span></span>
 <span><span class="co">#&gt; | (v/c), community_id (v/n), size (v/n), mean_count (v/n),</span></span>
 <span><span class="co">#&gt; | degree_entropy (v/n), connectivity (e/n)</span></span>
-<span><span class="co">#&gt; + edges from e1bea1d (vertex names):</span></span></code></pre></div>
+<span><span class="co">#&gt; + edges from fdfbc39 (vertex names):</span></span></code></pre></div>
 <div class="section level3">
 <h3 id="multi-resolution-features">Multi-Resolution Features<a class="anchor" aria-label="anchor" href="#multi-resolution-features"></a>
 </h3>
@@ -279,10 +280,10 @@ represent inter-community connectivity exceeding random expectation.</p>
 <span><span class="va">mr</span></span>
 <span><span class="co">#&gt; immNephila Multi-Resolution PAGA Features</span></span>
 <span><span class="co">#&gt; ---------------------------------------- </span></span>
-<span><span class="co">#&gt; resolution_0.1: 39 communities</span></span>
-<span><span class="co">#&gt; resolution_1: 39 communities</span></span>
+<span><span class="co">#&gt; resolution_0.1: 1 communities</span></span>
+<span><span class="co">#&gt; resolution_1: 5 communities</span></span>
 <span><span class="co">#&gt; Hierarchical consistency (ARI):</span></span>
-<span><span class="co">#&gt;   1</span></span></code></pre></div>
+<span><span class="co">#&gt;   0</span></span></code></pre></div>
 </div>
 <div class="section level3">
 <h3 id="hierarchical-consistency">Hierarchical Consistency<a class="anchor" aria-label="anchor" href="#hierarchical-consistency"></a>
@@ -323,17 +324,17 @@ shared reference graph without lossy feature extraction.</p>
 <span>                            filter_v <span class="op">=</span> <span class="cn">FALSE</span>, </span>
 <span>                            verbose <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span><span class="va">rg</span></span>
-<span><span class="co">#&gt; IGRAPH bc74ad7 UNW- 785 902 -- </span></span>
+<span><span class="co">#&gt; IGRAPH b3e39e2 UNW- 785 307720 -- </span></span>
 <span><span class="co">#&gt; + attr: weight_mode (g/c), threshold (g/n), method (g/c),</span></span>
 <span><span class="co">#&gt; | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),</span></span>
 <span><span class="co">#&gt; | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),</span></span>
 <span><span class="co">#&gt; | seq_length (v/n), samples (v/x), distance (e/n), weight (e/n)</span></span>
-<span><span class="co">#&gt; + edges from bc74ad7 (vertex names):</span></span>
-<span><span class="co">#&gt;  [1] 1 --2   1 --3   2 --3   4 --5   4 --6   4 --7   4 --105 4 --106 4 --107</span></span>
-<span><span class="co">#&gt; [10] 4 --108 4 --109 5 --7   5 --107 7 --105 7 --107 8 --9   8 --10  8 --11 </span></span>
-<span><span class="co">#&gt; [19] 8 --12  8 --13  8 --14  8 --15  9 --15  10--12  10--13  10--14  10--15 </span></span>
-<span><span class="co">#&gt; [28] 11--13  12--13  12--14  12--15  13--14  13--15  14--15  16--17  16--18 </span></span>
-<span><span class="co">#&gt; [37] 16--19  16--20  16--21  16--22  16--112 16--113 19--113 21--22  21--112</span></span>
+<span><span class="co">#&gt; + edges from b3e39e2 (vertex names):</span></span>
+<span><span class="co">#&gt;  [1] 65--66  65--67  65--68  65--69  65--70  65--71  65--72  65--73  65--74 </span></span>
+<span><span class="co">#&gt; [10] 65--75  65--76  65--77  65--78  65--79  65--80  65--81  65--82  65--83 </span></span>
+<span><span class="co">#&gt; [19] 65--84  65--85  65--86  65--87  65--88  65--89  65--90  65--91  65--92 </span></span>
+<span><span class="co">#&gt; [28] 65--93  65--94  65--95  65--96  65--97  65--98  65--99  65--100 65--101</span></span>
+<span><span class="co">#&gt; [37] 65--102 65--103 65--104 65--105 65--106 65--107 65--108 65--109 65--110</span></span>
 <span><span class="co">#&gt; + ... omitted several edges</span></span></code></pre></div>
 </div>
 <div class="section level3">
@@ -358,7 +359,7 @@ shared reference graph without lossy feature extraction.</p>
 <span>                            method <span class="op">=</span> <span class="st">"sinkhorn"</span>, </span>
 <span>                            epsilon <span class="op">=</span> <span class="fl">0.1</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="st">"Wasserstein distance:"</span>, <span class="va">w</span><span class="op">$</span><span class="va">distance</span>, <span class="st">"\n"</span><span class="op">)</span></span>
-<span><span class="co">#&gt; Wasserstein distance: 6.085794</span></span></code></pre></div>
+<span><span class="co">#&gt; Wasserstein distance: 0.8981136</span></span></code></pre></div>
 </div>
 <div class="section level3">
 <h3 id="longitudinal-transport-decomposition">Longitudinal Transport Decomposition<a class="anchor" aria-label="anchor" href="#longitudinal-transport-decomposition"></a>
@@ -372,8 +373,8 @@ shared reference graph without lossy feature extraction.</p>
 <span><span class="va">lt</span></span>
 <span><span class="co">#&gt; immNephila Transport Result</span></span>
 <span><span class="co">#&gt; ------------------------------ </span></span>
-<span><span class="co">#&gt; Total Wasserstein cost: 6.0858 </span></span>
-<span><span class="co">#&gt; Persistent fraction: 0.066 </span></span>
+<span><span class="co">#&gt; Total Wasserstein cost: 0.8981 </span></span>
+<span><span class="co">#&gt; Persistent fraction: 0.102 </span></span>
 <span><span class="co">#&gt; Short-range fraction: 1 </span></span>
 <span><span class="co">#&gt; Long-range fraction: 0</span></span></code></pre></div>
 </div>
@@ -384,11 +385,11 @@ shared reference graph without lossy feature extraction.</p>
 <code class="sourceCode R"><span><span class="va">tf</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/transport_features.html">transport_features</a></span><span class="op">(</span><span class="va">lt</span><span class="op">)</span></span>
 <span><span class="va">tf</span></span>
 <span><span class="co">#&gt;    total_wasserstein  persistent_fraction short_range_fraction </span></span>
-<span><span class="co">#&gt;         6.085794e+00         6.566927e-02         1.000000e+00 </span></span>
+<span><span class="co">#&gt;         8.981136e-01         1.018864e-01         1.000000e+00 </span></span>
 <span><span class="co">#&gt;  long_range_fraction         flow_entropy             max_flow </span></span>
-<span><span class="co">#&gt;         0.000000e+00         1.134989e+01         1.061798e-02 </span></span>
+<span><span class="co">#&gt;         0.000000e+00         1.230576e+01         1.018864e-02 </span></span>
 <span><span class="co">#&gt;       n_active_flows </span></span>
-<span><span class="co">#&gt;         6.383000e+03</span></span></code></pre></div>
+<span><span class="co">#&gt;         8.460000e+03</span></span></code></pre></div>
 </div>
 </div>
 <div class="section level2">
@@ -399,7 +400,7 @@ shared reference graph without lossy feature extraction.</p>
 <span>                         min_degree <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="st">"Filtered:"</span>, <span class="fu">igraph</span><span class="fu">::</span><span class="fu"><a href="https://r.igraph.org/reference/gorder.html" class="external-link">vcount</a></span><span class="op">(</span><span class="va">g_filt</span><span class="op">)</span>, <span class="st">"nodes,"</span>,</span>
 <span>    <span class="fu">igraph</span><span class="fu">::</span><span class="fu"><a href="https://r.igraph.org/reference/gsize.html" class="external-link">ecount</a></span><span class="op">(</span><span class="va">g_filt</span><span class="op">)</span>, <span class="st">"edges\n"</span><span class="op">)</span></span>
-<span><span class="co">#&gt; Filtered: 41 nodes, 46 edges</span></span></code></pre></div>
+<span><span class="co">#&gt; Filtered: 94 nodes, 4371 edges</span></span></code></pre></div>
 <div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/export_graphml.html">export_graphml</a></span><span class="op">(</span><span class="va">g_weighted</span>, <span class="st">"my_network.graphml"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/export_edge_list.html">export_edge_list</a></span><span class="op">(</span><span class="va">g_weighted</span>, <span class="st">"my_edges.csv"</span><span class="op">)</span></span></code></pre></div>
@@ -456,7 +457,7 @@ shared reference graph without lossy feature extraction.</p>
 <span><span class="co">#&gt; [41] cli_3.6.5                   rmarkdown_2.30             </span></span>
 <span><span class="co">#&gt; [43] ragg_1.5.1                  generics_0.1.4             </span></span>
 <span><span class="co">#&gt; [45] stringdist_0.9.17           httr_1.4.8                 </span></span>
-<span><span class="co">#&gt; [47] immApex_1.4.4               cachem_1.1.0               </span></span>
+<span><span class="co">#&gt; [47] immApex_1.4.3               cachem_1.1.0               </span></span>
 <span><span class="co">#&gt; [49] ggforce_0.5.0               stringr_1.6.0              </span></span>
 <span><span class="co">#&gt; [51] parallel_4.5.3              rvest_1.0.5                </span></span>
 <span><span class="co">#&gt; [53] BiocManager_1.30.27         XVector_0.50.0             </span></span>

@@ -94,6 +94,26 @@ to median pairwise distance.</p></dd>
     <p>A list of class <code>"immNephila_transport"</code>.</p>
     </div>
 
+    <div class="section level2">
+    <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="va">nephila_example</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">rg</span> <span class="op">&lt;-</span> <span class="fu"><a href="build_reference_graph.html">build_reference_graph</a></span><span class="op">(</span><span class="va">nephila_example</span>, threshold <span class="op">=</span> <span class="fl">0.15</span>,</span></span>
+<span class="r-in"><span>                            filter_v <span class="op">=</span> <span class="cn">FALSE</span>, verbose <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">cm</span> <span class="op">&lt;-</span> <span class="fu"><a href="compute_graph_distances.html">compute_graph_distances</a></span><span class="op">(</span><span class="va">rg</span>, sparse <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">pre</span> <span class="op">&lt;-</span> <span class="va">nephila_example</span><span class="op">[</span><span class="va">nephila_example</span><span class="op">$</span><span class="va">sample_id</span> <span class="op">==</span> <span class="st">"patient_01_pre"</span>, <span class="op">]</span></span></span>
+<span class="r-in"><span><span class="va">post</span> <span class="op">&lt;-</span> <span class="va">nephila_example</span><span class="op">[</span><span class="va">nephila_example</span><span class="op">$</span><span class="va">sample_id</span> <span class="op">==</span> <span class="st">"patient_01_post"</span>, <span class="op">]</span></span></span>
+<span class="r-in"><span><span class="va">d_pre</span> <span class="op">&lt;-</span> <span class="fu"><a href="map_repertoire_distribution.html">map_repertoire_distribution</a></span><span class="op">(</span><span class="va">pre</span>, <span class="va">rg</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">d_post</span> <span class="op">&lt;-</span> <span class="fu"><a href="map_repertoire_distribution.html">map_repertoire_distribution</a></span><span class="op">(</span><span class="va">post</span>, <span class="va">rg</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">lt</span> <span class="op">&lt;-</span> <span class="fu">longitudinal_transport</span><span class="op">(</span><span class="va">d_pre</span>, <span class="va">d_post</span>, <span class="va">cm</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">lt</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> immNephila Transport Result</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> ------------------------------ </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Total Wasserstein cost: 0.8936 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Persistent fraction: 0.106 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Short-range fraction: 1 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Long-range fraction: 0 </span>
+</code></pre></div>
+    </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside></div>
 

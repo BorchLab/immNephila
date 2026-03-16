@@ -51,5 +51,15 @@ A list with `distance` and optionally `plan`.
 ## Examples
 
 ``` r
-# See vignette for full OT pipeline example
+data(nephila_example)
+rg <- build_reference_graph(nephila_example, threshold = 0.15,
+                            filter_v = FALSE, verbose = FALSE)
+s1 <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+s2 <- nephila_example[nephila_example$sample_id == "patient_02_pre", ]
+d1 <- map_repertoire_distribution(s1, rg)
+d2 <- map_repertoire_distribution(s2, rg)
+cm <- compute_graph_distances(rg, sparse = FALSE)
+res <- repertoire_wasserstein(d1, d2, cm)
+res$distance
+#> [1] 0.9361702
 ```

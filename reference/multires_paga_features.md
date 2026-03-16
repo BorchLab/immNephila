@@ -11,8 +11,7 @@ multires_paga_features(
   resolutions = c(0.05, 0.5, 5),
   method = c("leiden", "louvain"),
   objective = c("cpm", "modularity"),
-  threshold = 1,
-  seed = 42
+  threshold = 1
 )
 ```
 
@@ -37,10 +36,6 @@ multires_paga_features(
 - threshold:
 
   PAGA connectivity threshold.
-
-- seed:
-
-  Random seed.
 
 ## Value
 

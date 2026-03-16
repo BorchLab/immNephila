@@ -57,8 +57,8 @@ s
 #> immNephila Network Summary
 #> ------------------------------ 
 #> Nodes: 94 
-#> Edges: 77 
-#> Density: 0.0176 
-#> Components: 39 
-#> Mean degree: 1.64 
+#> Edges: 4371 
+#> Density: 1 
+#> Components: 1 
+#> Mean degree: 93 
 ```

@@ -90,6 +90,37 @@ to identify likely antigen specificity.</p>
     <p>A data.frame with one row per community.</p>
     </div>
 
+    <div class="section level2">
+    <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="va">nephila_example</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">sub</span> <span class="op">&lt;-</span> <span class="va">nephila_example</span><span class="op">[</span><span class="va">nephila_example</span><span class="op">$</span><span class="va">sample_id</span> <span class="op">==</span> <span class="st">"patient_01_pre"</span>, <span class="op">]</span></span></span>
+<span class="r-in"><span><span class="va">g</span> <span class="op">&lt;-</span> <span class="fu"><a href="build_network.html">build_network</a></span><span class="op">(</span><span class="va">sub</span>, threshold <span class="op">=</span> <span class="fl">0.15</span>, filter_v <span class="op">=</span> <span class="cn">FALSE</span>,</span></span>
+<span class="r-in"><span>                   verbose <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">comm</span> <span class="op">&lt;-</span> <span class="fu"><a href="detect_communities.html">detect_communities</a></span><span class="op">(</span><span class="va">g</span>, resolution <span class="op">=</span> <span class="fl">1.0</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">seqs</span> <span class="op">&lt;-</span> <span class="fu">igraph</span><span class="fu">::</span><span class="fu"><a href="https://r.igraph.org/reference/vertex_attr.html" class="external-link">vertex_attr</a></span><span class="op">(</span><span class="va">g</span>, <span class="st">"cdr3_aa"</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">ref</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>    cdr3_aa <span class="op">=</span> <span class="va">seqs</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">min</a></span><span class="op">(</span><span class="fl">10</span>, <span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">seqs</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">]</span>,</span></span>
+<span class="r-in"><span>    epitope <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"EpA"</span>, <span class="st">"EpB"</span><span class="op">)</span>, length.out <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">min</a></span><span class="op">(</span><span class="fl">10</span>, <span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">seqs</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">ce</span> <span class="op">&lt;-</span> <span class="fu">community_epitope</span><span class="op">(</span><span class="va">g</span>, <span class="va">comm</span><span class="op">$</span><span class="va">membership</span>,</span></span>
+<span class="r-in"><span>                        database <span class="op">=</span> <span class="st">"custom"</span>, reference <span class="op">=</span> <span class="va">ref</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">ce</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   community_id size n_annotated top_epitope top_epitope_pvalue</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1            1    1           1        &lt;NA&gt;                 NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2            2    1           1        &lt;NA&gt;                 NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3            3    1           1        &lt;NA&gt;                 NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4            4    1           1        &lt;NA&gt;                 NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 5            5    1           1        &lt;NA&gt;                 NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 6            6    1           1        &lt;NA&gt;                 NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   top_epitope_count annotation_fraction</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1                 0                   1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2                 0                   1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3                 0                   1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4                 0                   1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 5                 0                   1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 6                 0                   1</span>
+</code></pre></div>
+    </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside></div>
 

@@ -46,3 +46,24 @@ longitudinal_transport(
 ## Value
 
 A list of class `"immNephila_transport"`.
+
+## Examples
+
+``` r
+data(nephila_example)
+rg <- build_reference_graph(nephila_example, threshold = 0.15,
+                            filter_v = FALSE, verbose = FALSE)
+cm <- compute_graph_distances(rg, sparse = FALSE)
+pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+post <- nephila_example[nephila_example$sample_id == "patient_01_post", ]
+d_pre <- map_repertoire_distribution(pre, rg)
+d_post <- map_repertoire_distribution(post, rg)
+lt <- longitudinal_transport(d_pre, d_post, cm)
+lt
+#> immNephila Transport Result
+#> ------------------------------ 
+#> Total Wasserstein cost: 0.8936 
+#> Persistent fraction: 0.106 
+#> Short-range fraction: 1 
+#> Long-range fraction: 0 
+```

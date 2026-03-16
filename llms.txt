@@ -1,7 +1,5 @@
 # immNephila
 
-Multi-Layer, Multi-Resolution Immune Repertoire Networks
-
 ## Introduction
 
 ![](https://github.com/ncborcherding/immNephila/blob/main/www/immnephia_hex.png)
@@ -78,11 +76,6 @@ d2 <- map_repertoire_distribution(
 # Compute Wasserstein distance
 w <- repertoire_wasserstein(d1, d2, dm, method = "sinkhorn")
 ```
-
-## Documentation
-
-Full documentation is available at the [pkgdown
-site](https://borcherding.github.io/immNephila/).
 
 ## Bug Reports / Feature Requests
 
