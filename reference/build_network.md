@@ -92,13 +92,13 @@ g <- build_network(sub, weight_mode = "binary", threshold = 0.15)
 #> Building network: 94 unique sequences (94 input rows)
 #> Network: 94 nodes, 77 edges
 g
-#> IGRAPH 35003c3 UNW- 94 77 -- 
+#> IGRAPH 0dc139b UNW- 94 77 -- 
 #> + attr: weight_mode (g/c), threshold (g/n), method (g/c),
 #> | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),
 #> | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),
 #> | seq_length (v/n), v_gene (v/c), distance (e/n), v_gene (e/c), weight
 #> | (e/n)
-#> + edges from 35003c3 (vertex names):
+#> + edges from 0dc139b (vertex names):
 #>  [1] 8 --9  8 --10 8 --11 8 --12 8 --13 8 --14 8 --15 9 --15 10--12 10--13
 #> [11] 10--14 10--15 11--13 12--13 12--14 12--15 13--14 13--15 14--15 32--33
 #> [21] 32--34 59--60 68--71 72--73 72--74 16--17 16--18 16--19 16--20 16--21

@@ -33,17 +33,19 @@ table(nephila_example$sample_id)
 ``` r
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 
-g_binary <- build_network(sub, weight_mode = "binary", threshold = 0.15,
+g_binary <- build_network(sub, 
+                          weight_mode = "binary", 
+                          threshold = 0.15,
                           filter_v = FALSE)
 #> Building network: 94 unique sequences (94 input rows)
 #> Network: 94 nodes, 77 edges
 g_binary
-#> IGRAPH ca3d247 UNW- 94 77 -- 
+#> IGRAPH 1652d5e UNW- 94 77 -- 
 #> + attr: weight_mode (g/c), threshold (g/n), method (g/c),
 #> | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),
 #> | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),
 #> | seq_length (v/n), distance (e/n), weight (e/n)
-#> + edges from ca3d247 (vertex names):
+#> + edges from 1652d5e (vertex names):
 #>  [1] 68--71 72--73 72--74 75--76 75--77 75--78 76--78 79--80 79--81 79--82
 #> [11] 80--81 1 --2  1 --3  2 --3  4 --5  4 --6  4 --7  5 --7  8 --9  8 --10
 #> [21] 8 --11 8 --12 8 --13 8 --14 8 --15 9 --15 10--12 10--13 10--14 10--15
@@ -55,17 +57,19 @@ g_binary
 ### Build a Weighted Network
 
 ``` r
-g_weighted <- build_network(sub, weight_mode = "weighted", threshold = 0.15,
+g_weighted <- build_network(sub, 
+                            weight_mode = "weighted", 
+                            threshold = 0.15,
                             filter_v = FALSE)
 #> Building network: 94 unique sequences (94 input rows)
 #> Network: 94 nodes, 77 edges
 g_weighted
-#> IGRAPH 33982c2 UNW- 94 77 -- 
+#> IGRAPH 7b2adb4 UNW- 94 77 -- 
 #> + attr: weight_mode (g/c), threshold (g/n), method (g/c),
 #> | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),
 #> | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),
 #> | seq_length (v/n), distance (e/n), weight (e/n)
-#> + edges from 33982c2 (vertex names):
+#> + edges from 7b2adb4 (vertex names):
 #>  [1] 68--71 72--73 72--74 75--76 75--77 75--78 76--78 79--80 79--81 79--82
 #> [11] 80--81 1 --2  1 --3  2 --3  4 --5  4 --6  4 --7  5 --7  8 --9  8 --10
 #> [21] 8 --11 8 --12 8 --13 8 --14 8 --15 9 --15 10--12 10--13 10--14 10--15
@@ -120,7 +124,9 @@ hubs[, c("name", "degree", "cdr3_aa")]
 ## Visualization
 
 ``` r
-plot_network(g_weighted, size_by = "degree", title = "Patient 01 Pre-Treatment")
+plot_network(g_weighted, 
+             size_by = "degree", 
+             title = "Patient 01 Pre-Treatment")
 ```
 
 ![](immNephila-introduction_files/figure-html/plot-network-1.png)
@@ -132,7 +138,8 @@ plot_degree_distribution(g_weighted)
 ![](immNephila-introduction_files/figure-html/plot-degree-1.png)
 
 ``` r
-plot_edge_weight_distribution(g_weighted, title = "Edge Weight Distribution")
+plot_edge_weight_distribution(g_weighted, 
+                              title = "Edge Weight Distribution")
 ```
 
 ![](immNephila-introduction_files/figure-html/plot-weights-1.png)
@@ -143,10 +150,18 @@ plot_edge_weight_distribution(g_weighted, title = "Edge Weight Distribution")
 s1 <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 s2 <- nephila_example[nephila_example$sample_id == "patient_04_pre", ]
 
-g1 <- build_network(s1, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
-g2 <- build_network(s2, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
+g1 <- build_network(s1, 
+                    threshold = 0.15, 
+                    filter_v = FALSE, 
+                    verbose = FALSE)
+g2 <- build_network(s2, 
+                    threshold = 0.15, 
+                    filter_v = FALSE, 
+                    verbose = FALSE)
 
-comp <- compare_networks(stable = g1, rejection = g2, metrics = "basic")
+comp <- compare_networks(stable = g1, 
+                         rejection = g2, 
+                         metrics = "basic")
 comp
 #>     network n_nodes n_edges    density n_components largest_component_fraction
 #> 1    stable      94      77 0.01761611           39                 0.08510638
@@ -163,7 +178,8 @@ summary of the network where each node is a community and edges
 represent inter-community connectivity exceeding random expectation.
 
 ``` r
-comm <- detect_communities(g_weighted, resolution = 1.0,
+comm <- detect_communities(g_weighted, 
+                           resolution = 1.0,
                            objective = "modularity")
 comm
 #> immNephila Communities
@@ -176,14 +192,17 @@ comm
 ```
 
 ``` r
-pc <- paga_connectivity(g_weighted, comm$membership)
-pg <- build_paga_graph(g_weighted, comm$membership, threshold = 0.5)
+pc <- paga_connectivity(g_weighted, 
+                        comm$membership)
+pg <- build_paga_graph(g_weighted, 
+                       comm$membership, 
+                       threshold = 0.5)
 pg
-#> IGRAPH db99d5a UN-- 39 0 -- 
+#> IGRAPH e1bea1d UN-- 39 0 -- 
 #> + attr: threshold (g/n), n_fine_nodes (g/n), n_fine_edges (g/n), name
 #> | (v/c), community_id (v/n), size (v/n), mean_count (v/n),
 #> | degree_entropy (v/n), connectivity (e/n)
-#> + edges from db99d5a (vertex names):
+#> + edges from e1bea1d (vertex names):
 ```
 
 ### Multi-Resolution Features
@@ -207,7 +226,9 @@ mr
 ``` r
 m1 <- c(1, 1, 1, 2, 2, 2)
 m2 <- c(1, 1, 2, 2, 3, 3)
-hierarchical_consistency(m1, m2, method = "ari")
+hierarchical_consistency(m1, 
+                         m2, 
+                         method = "ari")
 #> [1] 0.2424242
 ```
 
@@ -233,15 +254,17 @@ reference graph without lossy feature extraction.
 ### Build Reference Graph
 
 ``` r
-rg <- build_reference_graph(nephila_example, threshold = 0.15,
-                            filter_v = FALSE, verbose = FALSE)
+rg <- build_reference_graph(nephila_example, 
+                            threshold = 0.15,
+                            filter_v = FALSE, 
+                            verbose = FALSE)
 rg
-#> IGRAPH 84a7d1c UNW- 785 902 -- 
+#> IGRAPH bc74ad7 UNW- 785 902 -- 
 #> + attr: weight_mode (g/c), threshold (g/n), method (g/c),
 #> | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),
 #> | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),
 #> | seq_length (v/n), samples (v/x), distance (e/n), weight (e/n)
-#> + edges from 84a7d1c (vertex names):
+#> + edges from bc74ad7 (vertex names):
 #>  [1] 1 --2   1 --3   2 --3   4 --5   4 --6   4 --7   4 --105 4 --106 4 --107
 #> [10] 4 --108 4 --109 5 --7   5 --107 7 --105 7 --107 8 --9   8 --10  8 --11 
 #> [19] 8 --12  8 --13  8 --14  8 --15  9 --15  10--12  10--13  10--14  10--15 
@@ -254,7 +277,8 @@ rg
 
 ``` r
 # Compute transport cost matrix
-dm <- compute_graph_distances(rg, sparse = FALSE)
+dm <- compute_graph_distances(rg, 
+                              sparse = FALSE)
 
 # Map samples
 pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
@@ -264,8 +288,11 @@ d_pre <- map_repertoire_distribution(pre, rg)
 d_post <- map_repertoire_distribution(post, rg)
 
 # Wasserstein distance
-w <- repertoire_wasserstein(d_pre, d_post, dm,
-                            method = "sinkhorn", epsilon = 0.1)
+w <- repertoire_wasserstein(d_pre, 
+                            d_post, 
+                            dm,
+                            method = "sinkhorn", 
+                            epsilon = 0.1)
 cat("Wasserstein distance:", w$distance, "\n")
 #> Wasserstein distance: 6.085794
 ```
@@ -273,8 +300,11 @@ cat("Wasserstein distance:", w$distance, "\n")
 ### Longitudinal Transport Decomposition
 
 ``` r
-lt <- longitudinal_transport(d_pre, d_post, dm,
-                             method = "sinkhorn", epsilon = 0.1)
+lt <- longitudinal_transport(d_pre, 
+                             d_post, 
+                             dm,
+                             method = "sinkhorn", 
+                             epsilon = 0.1)
 lt
 #> immNephila Transport Result
 #> ------------------------------ 
@@ -300,7 +330,8 @@ tf
 ## Filtering and Export
 
 ``` r
-g_filt <- filter_network(g_weighted, min_degree = 2)
+g_filt <- filter_network(g_weighted, 
+                         min_degree = 2)
 cat("Filtered:", igraph::vcount(g_filt), "nodes,",
     igraph::ecount(g_filt), "edges\n")
 #> Filtered: 41 nodes, 46 edges
@@ -336,7 +367,7 @@ sessionInfo()
 #> [1] stats     graphics  grDevices utils     datasets  methods   base     
 #> 
 #> other attached packages:
-#> [1] immNephila_0.99.0
+#> [1] immNephila_0.99.0 BiocStyle_2.38.0 
 #> 
 #> loaded via a namespace (and not attached):
 #>  [1] tidyselect_1.2.1            viridisLite_0.4.3          
@@ -364,23 +395,23 @@ sessionInfo()
 #> [45] stringdist_0.9.17           httr_1.4.8                 
 #> [47] immApex_1.4.4               cachem_1.1.0               
 #> [49] ggforce_0.5.0               stringr_1.6.0              
-#> [51] rvest_1.0.5                 parallel_4.5.3             
-#> [53] XVector_0.50.0              matrixStats_1.5.0          
-#> [55] vctrs_0.7.1                 Matrix_1.7-4               
-#> [57] jsonlite_2.0.0              IRanges_2.44.0             
-#> [59] S4Vectors_0.48.0            ggrepel_0.9.7              
-#> [61] systemfonts_1.3.2           tidyr_1.3.2                
-#> [63] jquerylib_0.1.4             glue_1.8.0                 
-#> [65] pkgdown_2.2.0               stringi_1.8.7              
-#> [67] gtable_0.3.6                GenomicRanges_1.62.1       
-#> [69] tibble_3.3.1                pillar_1.11.1              
-#> [71] htmltools_0.5.9             Seqinfo_1.0.0              
-#> [73] R6_2.6.1                    textshaping_1.0.5          
-#> [75] tidygraph_1.3.1             evaluate_1.0.5             
-#> [77] lattice_0.22-9              Biobase_2.70.0             
-#> [79] memoise_2.0.1               bslib_0.10.0               
-#> [81] Rcpp_1.1.1                  gridExtra_2.3              
-#> [83] SparseArray_1.10.9          xfun_0.56                  
-#> [85] fs_1.6.7                    MatrixGenerics_1.22.0      
-#> [87] pkgconfig_2.0.3
+#> [51] parallel_4.5.3              rvest_1.0.5                
+#> [53] BiocManager_1.30.27         XVector_0.50.0             
+#> [55] matrixStats_1.5.0           vctrs_0.7.1                
+#> [57] Matrix_1.7-4                jsonlite_2.0.0             
+#> [59] IRanges_2.44.0              S4Vectors_0.48.0           
+#> [61] ggrepel_0.9.7               systemfonts_1.3.2          
+#> [63] tidyr_1.3.2                 jquerylib_0.1.4            
+#> [65] glue_1.8.0                  pkgdown_2.2.0              
+#> [67] stringi_1.8.7               gtable_0.3.6               
+#> [69] GenomicRanges_1.62.1        tibble_3.3.1               
+#> [71] pillar_1.11.1               htmltools_0.5.9            
+#> [73] Seqinfo_1.0.0               R6_2.6.1                   
+#> [75] textshaping_1.0.5           tidygraph_1.3.1            
+#> [77] evaluate_1.0.5              lattice_0.22-9             
+#> [79] Biobase_2.70.0              memoise_2.0.1              
+#> [81] bslib_0.10.0                Rcpp_1.1.1                 
+#> [83] gridExtra_2.3               SparseArray_1.10.9         
+#> [85] xfun_0.56                   fs_1.6.7                   
+#> [87] MatrixGenerics_1.22.0       pkgconfig_2.0.3
 ```

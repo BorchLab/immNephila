@@ -76,12 +76,12 @@ data(nephila_example)
 rg <- build_reference_graph(nephila_example, threshold = 0.15,
                             filter_v = FALSE, verbose = FALSE)
 rg
-#> IGRAPH 2d4bfa7 UNW- 785 902 -- 
+#> IGRAPH 41f083b UNW- 785 902 -- 
 #> + attr: weight_mode (g/c), threshold (g/n), method (g/c),
 #> | n_input_sequences (g/n), filter_v (g/l), build_date (g/c),
 #> | immNephila_version (g/c), name (v/c), cdr3_aa (v/c), count (v/n),
 #> | seq_length (v/n), samples (v/x), distance (e/n), weight (e/n)
-#> + edges from 2d4bfa7 (vertex names):
+#> + edges from 41f083b (vertex names):
 #>  [1] 1 --2   1 --3   2 --3   4 --5   4 --6   4 --7   4 --105 4 --106 4 --107
 #> [10] 4 --108 4 --109 5 --7   5 --107 7 --105 7 --107 8 --9   8 --10  8 --11 
 #> [19] 8 --12  8 --13  8 --14  8 --15  9 --15  10--12  10--13  10--14  10--15 
