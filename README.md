@@ -1,78 +1,82 @@
 # immNephila
 
-Multi-layer repertoire network analysis for adaptive immune receptor sequencing (AIRR) data
+<!-- badges: start -->
+[![R-CMD-check](https://github.com/BorchLab/immNephila/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/BorchLab/immNephila/actions/workflows/R-CMD-check.yaml)
+[![test-coverage](https://github.com/BorchLab/immNephila/actions/workflows/test-coverage.yaml/badge.svg)](https://github.com/BorchLab/immNephila/actions/workflows/test-coverage.yaml)
+<!-- badges: end -->
+
+Multi-Layer, Multi-Resolution Immune Repertoire Networks
 
 ## Introduction
 
 <img align="right" src="https://github.com/ncborcherding/immNephila/blob/main/www/immnephia_hex.png" width="305" height="352">
 
-immNephila is an R package designed for building and analyzing multi-layer repertoire networks from immune receptor sequencing data. Unlike single-layer approaches, immNephila allows users to construct and explore networks that integrate multiple similarity metrics (e.g., nucleotide edit distance, amino acid similarity, V/J gene usage, HLA restriction, metadata layers). This approach captures the complexity of adaptive immune repertoires while enabling scalable, customizable analyses.
+immNephila constructs TCR/BCR sequence-similarity networks with pluggable edge weight modes (binary, weighted), extracts topological features at multiple resolutions via PAGA-style graph abstraction, and computes repertoire-level distances via optimal transport. Designed to extend [immApex](https://github.com/BorchLab/immApex) network construction with biophysically motivated metrics and hierarchical community analysis.
 
-Applications include:
+### Key capabilities
 
-* Identifying clonal expansions and convergent motifs
-* Integrating nucleotide- and amino acid–based similarities into unified graphs
-* Exploring repertoire diversity through network topology
-* Comparing immune repertoires across conditions (disease, transplantation, infection)
-& Providing a foundation for machine learning with graph-structured data
+- **Network construction** with binary or continuous-weighted edges, V-gene partitioning, and multiple distance metrics (normalized Levenshtein, Levenshtein, Hamming)
+- **Multi-resolution community detection** using Leiden/Louvain with PAGA graph abstraction for hierarchical repertoire architecture
+- **Optimal transport** (Wasserstein/Earth Mover's Distance) for direct comparison of entire repertoire distributions over shared sequence-similarity graphs
+- **Longitudinal transport decomposition** into persistent, short-range, and long-range components for tracking immune dynamics
+- **Similarity-sensitive diversity** (Leinster-Cobbold) that accounts for sequence similarity when measuring clonal diversity
 
-## Key Features
+## Installation
 
-* **Multi-layer networks**: Combine nucleotide, amino acid, and gene-level similarity in a unified representation.
-* **Flexible distance metrics**: Choose from Hamming, Levenshtein, BLOSUM62 similarity, or user-defined metrics.
-* **Efficient graph construction**: Built on top of data.table and igraph for scalable analysis of large repertoires.
-* **Layer integration strategies**: Collapse, weight, or maintain distinct layers depending on analytic goals.
-* **Topological summaries**: Degree distribution, clustering coefficients, betweenness, modularity, and assortativity.
-* **Community detection**: Detect repertoire communities using Louvain, Leiden, or hierarchical clustering.
-* **Visualization**: Built-in wrappers for ggraph and ggplot2 for publication-quality network plots.
-* **Export compatibility**: Export graphs to Cytoscape or tidygraph for extended downstream analyses.
-
-## Installation 
-
-```
+```r
 devtools::install_github("BorchLab/immNephila")
 ```
 
-## Getting Started
+## Quick Start
 
+```r
+library(immNephila)
+data(nephila_example)
+
+# Build a weighted network from one sample
+sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+g <- build_network(sub, weight_mode = "weighted", threshold = 0.15,
+                   filter_v = FALSE)
+
+# Summarize topology
+summarize_network(g, metrics = "basic")
+
+# Detect communities
+comm <- detect_communities(g, resolution = 1.0)
+
+# Build PAGA graph
+pg <- build_paga_graph(g, comm$membership)
+
+# Visualize
+plot_network(g, color_by = "v_gene")
 ```
-# Example: Build a two-layer network with nucleotide and amino acid distances
-data("example_repertoire")
 
-net <- build_multilayer_network(
-  repertoire = example_repertoire,
-  layers = list(
-    nt = list(type = "nucleotide", method = "levenshtein", max_distance = 2),
-    aa = list(type = "amino_acid", method = "hamming", max_distance = 1)
-  )
-)
+### Optimal Transport Pipeline
 
-# Summarize network structure
-summary_network(net)
+```r
+# Build cohort reference graph
+rg <- build_reference_graph(nephila_example, threshold = 0.15,
+                            filter_v = FALSE)
 
-# Visualize with ggraph
-plot_network(net, layer = "aa", node_color = "clone_size")
+# Compute transport cost matrix
+dm <- compute_graph_distances(rg, sparse = FALSE)
+
+# Map samples onto reference
+d1 <- map_repertoire_distribution(
+  nephila_example[nephila_example$sample_id == "patient_01_pre", ], rg)
+d2 <- map_repertoire_distribution(
+  nephila_example[nephila_example$sample_id == "patient_01_post", ], rg)
+
+# Compute Wasserstein distance
+w <- repertoire_wasserstein(d1, d2, dm, method = "sinkhorn")
 ```
 
-Concepts
+## Documentation
 
-A multi-layer repertoire network consists of nodes (unique immune receptor sequences) connected by edges representing different types of similarity. Each layer corresponds to a similarity type (e.g., nucleotide edit distance, amino acid substitution, shared V gene usage). Layers can be:
+Full documentation is available at the [pkgdown site](https://borcherding.github.io/immNephila/).
 
-* Independent (analyzed separately)
-* Integrated (collapsed into a weighted graph)
-* Annotated (edges labeled by layer for multi-modal exploration)
+## Bug Reports / Feature Requests
 
-## Roadmap
+If you run into any issues, please submit a [GitHub issue](https://github.com/BorchLab/immNephila/issues) with a [reproducible example](https://reprex.tidyverse.org/).
 
-- [] GPU-accelerated similarity computation
-- [] Support for multi-omic layers (e.g., transcriptomic similarity)
-
-## Bug Reports/New Features
-
-#### If you run into any issues or bugs please submit a [GitHub issue](https://github.com/BorchLab/immNephila/issues) with details of the issue.
-
-- If possible please include a [reproducible example](https://reprex.tidyverse.org/). 
-
-#### Any requests for new features or enhancements can also be submitted as [GitHub issues](https://github.com/BorchLab/immNephila/issues).
-
-#### [Pull Requests](https://github.com/BorchLab/immNephila/pulls) are welcome for bug fixes, new features, or enhancements.
+[Pull requests](https://github.com/BorchLab/immNephila/pulls) are welcome.

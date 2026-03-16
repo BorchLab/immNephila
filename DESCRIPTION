@@ -1,35 +1,47 @@
-Package: immNephelia
-Title: Build TCR-TCR, TCR-HLA, and TCR-Peptide Multilayer Graphs
+Package: immNephila
+Title: Multi-Layer, Multi-Resolution Immune Repertoire Networks
 Version: 0.99.0
 Authors@R:
-    person("Nick", "Borcherding", email = "ncborch@gmail.com", role = c("aut", "cre"))
-Description: An R package to build and analyze multilayer graphs of T-cell receptor (TCR) interactions, including TCR-TCR, TCR-HLA, and TCR-peptide layers. It provides tools for network construction based on various similarity metrics, community detection, and visualization.
+    person("Nick", "Borcherding", email = "ncborch@gmail.com",
+           role = c("aut", "cre"))
+Description: Constructs TCR/BCR sequence-similarity networks with pluggable
+    edge weight modes (binary, weighted), extracts topological features at
+    multiple resolutions via PAGA-style graph abstraction, and computes
+    repertoire-level distances via optimal transport. Designed to extend
+    immApex network construction with biophysically motivated metrics and
+    hierarchical community analysis.
 License: MIT + file LICENSE
-URL: https://github.com/NickBorcherding/immNephelia
-BugReports: https://github.com/NickBorcherding/immNephelia/issues
+URL: https://github.com/BorchLab/immNephila
+BugReports: https://github.com/BorchLab/immNephila/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.1
-Remotes:
-    BorchLab/immApex
+RoxygenNote: 7.3.3
+Depends:
+    R (>= 4.1.0)
 Imports:
+    igraph (>= 1.3.0),
     data.table,
     Matrix,
-    Rcpp,
+    stringdist,
     immApex,
-    Peptides,
-    igraph,
-    scales,
     ggplot2,
     ggraph,
     rlang
 Suggests:
+    testthat (>= 3.0.0),
     knitr,
     rmarkdown,
-    testthat (>= 3.0.0),
-    tidygraph
+    covr,
+    lintr,
+    styler,
+    bench,
+    BiocStyle,
+    BiocFileCache,
+    transport,
+    T4transport,
+    parallel
+Remotes:
+    BorchLab/immApex
 VignetteBuilder: knitr
 Config/testthat/edition: 3
-Depends:
-    R (>= 2.10)
 LazyData: true

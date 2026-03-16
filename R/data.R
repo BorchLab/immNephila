@@ -1,16 +1,34 @@
-#' Example TCR, HLA, and Peptide Data
+#' Example TCR repertoire dataset
 #'
-#' A dataset containing T-cell receptor (TCR) sequences, HLA types, peptides,
-#' and sample identifiers. This data is used for examples and testing of the
-#' immNephelia package functions.
+#' A synthetic TCR beta chain repertoire dataset for demonstrating immNephila
+#' functionality. Contains 5 patients (3 stable, 2 rejection) with pre- and
+#' post-treatment timepoints (10 samples total). Includes realistic CDR3
+#' length distributions, V gene usage, public sequences shared across samples,
+#' and power-law clonotype count distributions.
 #'
-#' @format A data frame with 5 rows and 5 variables:
+#' @format A data.frame with approximately 1000 rows and 6 columns:
 #' \describe{
-#'   \item{TCR_alpha}{Alpha chain of the TCR}
-#'   \item{TCR_beta}{Beta chain of the TCR}
-#'   \item{HLA}{HLA type}
-#'   \item{peptide}{Peptide sequence}
-#'   \item{sample_id}{Identifier for the sample or subject}
+#'   \item{cdr3_aa}{CDR3 amino acid sequence (character). Follows CAS...F
+#'     motif typical of TCR beta chains.}
+#'   \item{v_gene}{V gene annotation, e.g., "TRBV5-1" (character).}
+#'   \item{count}{Clonotype count (integer). Follows an approximate power-law
+#'     distribution with few high-frequency and many low-frequency clonotypes.}
+#'   \item{sample_id}{Sample identifier combining patient and timepoint,
+#'     e.g., "patient_01_pre" (character).}
+#'   \item{timepoint}{Treatment timepoint: "pre" or "post" (character).}
+#'   \item{group}{Clinical group: "stable" or "rejection" (character).
+#'     Rejection patients have higher clonal turnover between timepoints.}
 #' }
-#' @source Generated synthetic data for package examples.
-"immNephelia_example"
+#'
+#' @details
+#' Design properties:
+#' - Stable patients share ~40% of clonotypes between pre and post timepoints
+#' - Rejection patients share ~15% of clonotypes (higher turnover)
+#' - ~30 public sequences are shared across multiple patients
+#' - V gene usage follows realistic population frequencies
+#'
+#' @examples
+#' data(nephila_example)
+#' head(nephila_example)
+#' table(nephila_example$sample_id)
+"nephila_example"
