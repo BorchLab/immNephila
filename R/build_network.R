@@ -2,7 +2,8 @@
 #'
 #' Constructs a TCR/BCR sequence-similarity network as an igraph object.
 #' Edges connect sequences whose pairwise distance is within a specified
-#' threshold, with optional V-gene partitioning for computational efficiency.
+#' threshold, with optional V-gene and J-gene partitioning for
+#' computational efficiency.
 #'
 #' @param data Input repertoire data.
 #'
@@ -28,20 +29,52 @@
 #'   input. The extracted column is mapped to the \code{sample_id} column.
 #' @param seq_col Column name for CDR3 amino acid sequences (character).
 #' @param v_col Column name for V gene annotations (character).
+#' @param j_col Column name for J gene annotations (character). Required
+#'   when \code{filter_j = TRUE}.
 #' @param id_col Optional column name for unique clonotype identifiers. If
 #'   NULL, auto-generated from row indices.
 #' @param count_col Optional column name for clonotype counts/frequencies.
 #'   Stored as vertex attribute.
 #' @param filter_v Logical. If TRUE, only compute edges between sequences
 #'   sharing the same V gene. Default TRUE.
+#' @param filter_j Logical. If TRUE, only compute edges between sequences
+#'   sharing the same J gene. Default FALSE.
 #' @param weight_mode Edge weighting strategy: \code{"binary"} (unweighted,
 #'   presence/absence) or \code{"weighted"} (continuous weights = 1 -
 #'   normalised distance).
 #' @param threshold Distance threshold for edge inclusion. For normalised
 #'   metrics, on \[0, 1\] scale (default 0.1). Sequences with distance
-#'   <= threshold are connected.
-#' @param method Distance metric: \code{"normalized_levenshtein"} (default),
-#'   \code{"levenshtein"}, or \code{"hamming"}.
+#'   <= threshold are connected. For raw metrics (e.g. \code{"levenshtein"}
+#'   with \code{normalize = "none"}), use an absolute integer cutoff
+#'   (e.g. 2).
+#' @param method Distance metric passed to \code{immApex::buildNetwork()}.
+#'   One of:
+#'   \itemize{
+#'     \item \code{"normalized_levenshtein"} — Levenshtein normalised by
+#'       max sequence length (default). Shorthand that sets
+#'       \code{dist_type = "levenshtein"} and \code{normalize = "maxlen"}.
+#'     \item \code{"levenshtein"} — Raw Levenshtein edit distance.
+#'     \item \code{"hamming"} — Hamming distance (equal-length sequences
+#'       only).
+#'     \item \code{"damerau"} — Damerau-Levenshtein distance (allows
+#'       transpositions).
+#'     \item \code{"nw"} — Needleman-Wunsch global alignment score.
+#'     \item \code{"sw"} — Smith-Waterman local alignment score.
+#'   }
+#' @param normalize Normalisation of raw distances:
+#'   \code{"none"} (default for raw metrics), \code{"maxlen"} (divide by
+#'   \code{max(len1, len2)}), or \code{"length"} (divide by mean length).
+#'   Automatically set to \code{"maxlen"} when
+#'   \code{method = "normalized_levenshtein"}.
+#' @param dist_mat Substitution matrix for alignment-based metrics
+#'   (\code{"nw"}, \code{"sw"}). A character name such as
+#'   \code{"BLOSUM62"} (default), \code{"BLOSUM45"}, \code{"BLOSUM80"},
+#'   \code{"PAM30"}, \code{"PAM250"}, etc., or a custom numeric matrix
+#'   with amino acid row/column names. Ignored for edit-distance metrics.
+#' @param gap_open Gap opening penalty for alignment metrics
+#'   (default \code{-10}). Ignored for edit-distance metrics.
+#' @param gap_extend Gap extension penalty for alignment metrics
+#'   (default \code{-1}). Ignored for edit-distance metrics.
 #' @param self_loops Logical. Include self-loops? Default FALSE.
 #' @param verbose Logical. Print progress messages? Default TRUE.
 #'
@@ -64,13 +97,20 @@ build_network <- function(data,
                           group.by = NULL,
                           seq_col = "cdr3_aa",
                           v_col = "v_gene",
+                          j_col = "j_gene",
                           id_col = NULL,
                           count_col = NULL,
                           filter_v = TRUE,
+                          filter_j = FALSE,
                           weight_mode = c("binary", "weighted"),
                           threshold = 0.1,
-                          method = c("normalized_levenshtein", "levenshtein",
-                                     "hamming"),
+                          method = c("normalized_levenshtein",
+                                     "levenshtein", "hamming",
+                                     "damerau", "nw", "sw"),
+                          normalize = NULL,
+                          dist_mat = NULL,
+                          gap_open = -10,
+                          gap_extend = -1,
                           self_loops = FALSE,
                           verbose = TRUE) {
   weight_mode <- match.arg(weight_mode)
@@ -91,11 +131,18 @@ build_network <- function(data,
   dt <- validate_input(data, seq_col = seq_col, v_col = v_col,
                         id_col = id_col, count_col = count_col,
                         filter_v = filter_v)
+  # Validate J-gene column if filtering
+  if (filter_j && !j_col %in% names(dt)) {
+    stop("Column '", j_col, "' not found in data. ",
+         "Set filter_j = FALSE or provide j_col.", call. = FALSE)
+  }
+
   n_input <- nrow(dt)
 
-  # Deduplicate: collapse identical seq + v_gene, sum counts
+  # Deduplicate: collapse identical seq + v_gene (+ j_gene), sum counts
   group_cols <- seq_col
   if (filter_v) group_cols <- c(group_cols, v_col)
+  if (filter_j) group_cols <- c(group_cols, j_col)
 
   if (!is.null(count_col)) {
     dt_dedup <- dt[, list(count = sum(get(count_col))), by = group_cols]
@@ -107,13 +154,12 @@ build_network <- function(data,
   n_seqs <- length(seqs)
 
   # Hamming requires equal length
-
   if (method == "hamming") {
     lens <- nchar(seqs)
     if (length(unique(lens)) > 1) {
-      stop("method = 'hamming' requires all sequences to have equal length. ",
-           "Found lengths: ", paste(sort(unique(lens)), collapse = ", "),
-           call. = FALSE)
+      stop("method = 'hamming' requires all sequences to have equal ",
+           "length. Found lengths: ",
+           paste(sort(unique(lens)), collapse = ", "), call. = FALSE)
     }
   }
 
@@ -124,13 +170,20 @@ build_network <- function(data,
 
   # Build edge list
   v_genes_vec <- if (filter_v) dt_dedup[[v_col]] else NULL
+  j_genes_vec <- if (filter_j) dt_dedup[[j_col]] else NULL
 
   el <- build_edge_list(
     sequences = seqs,
     v_genes = v_genes_vec,
+    j_genes = j_genes_vec,
     filter_v = filter_v,
+    filter_j = filter_j,
     threshold = threshold,
     method = method,
+    normalize = normalize,
+    dist_mat = dist_mat,
+    gap_open = gap_open,
+    gap_extend = gap_extend,
     weight_mode = weight_mode,
     self_loops = self_loops
   )
@@ -144,6 +197,9 @@ build_network <- function(data,
   )
   if (filter_v) {
     vertex_data[["v_gene"]] <- dt_dedup[[v_col]]
+  }
+  if (filter_j) {
+    vertex_data[["j_gene"]] <- dt_dedup[[j_col]]
   }
 
   # Set IDs
@@ -161,6 +217,7 @@ build_network <- function(data,
   g <- igraph::set_graph_attr(g, "method", method)
   g <- igraph::set_graph_attr(g, "n_input_sequences", n_input)
   g <- igraph::set_graph_attr(g, "filter_v", filter_v)
+  g <- igraph::set_graph_attr(g, "filter_j", filter_j)
   g <- igraph::set_graph_attr(g, "build_date", as.character(Sys.Date()))
   g <- igraph::set_graph_attr(g, "immNephila_version",
                                as.character(packageVersion("immNephila")))
@@ -189,22 +246,34 @@ build_network <- function(data,
 #' Build an edge list from sequences
 #'
 #' Lower-level function that computes pairwise distances and returns an
-#' edge list without constructing the igraph object.
+#' edge list without constructing the igraph object. Supports all distance
+#' metrics available in \code{immApex::buildNetwork()}.
 #'
 #' @param sequences Character vector of CDR3 amino acid sequences.
 #' @param v_genes Character vector of V gene annotations (same length as
 #'   sequences). NULL if not using V-gene filtering.
+#' @param j_genes Character vector of J gene annotations (same length as
+#'   sequences). NULL if not using J-gene filtering.
 #' @param filter_v Logical. If TRUE and v_genes provided, only compute
 #'   distances within V-gene groups.
+#' @param filter_j Logical. If TRUE and j_genes provided, only compute
+#'   distances within J-gene groups.
 #' @param threshold Distance threshold for edge inclusion.
-#' @param method Distance metric: `"normalized_levenshtein"`,
-#'   `"levenshtein"`, or `"hamming"`.
-#' @param weight_mode Edge weighting: `"binary"` or `"weighted"`.
+#' @param method Distance metric. See [build_network()] for options.
+#' @param normalize Normalisation strategy: \code{"none"} (default),
+#'   \code{"maxlen"}, or \code{"length"}. Automatically set for
+#'   \code{method = "normalized_levenshtein"}.
+#' @param dist_mat Substitution matrix for NW/SW (e.g. \code{"BLOSUM62"}).
+#' @param gap_open Gap opening penalty for alignment metrics.
+#' @param gap_extend Gap extension penalty for alignment metrics.
+#' @param weight_mode Edge weighting: \code{"binary"} or \code{"weighted"}.
 #' @param self_loops Logical. Include self-loops? Default FALSE.
-#' @param return_distances Logical. Include raw distance column? Default TRUE.
+#' @param return_distances Logical. Include raw distance column?
+#'   Default TRUE.
 #'
-#' @return A data.table with columns: `from`, `to`, `distance` (if
-#'   `return_distances`), `weight`, and `v_gene` (if `filter_v`).
+#' @return A data.table with columns: \code{from}, \code{to},
+#'   \code{distance} (if \code{return_distances}), \code{weight}, and
+#'   \code{v_gene} (if \code{filter_v}).
 #'
 #' @export
 #'
@@ -213,10 +282,17 @@ build_network <- function(data,
 #' build_edge_list(seqs, threshold = 0.3, method = "normalized_levenshtein")
 build_edge_list <- function(sequences,
                             v_genes = NULL,
+                            j_genes = NULL,
                             filter_v = TRUE,
+                            filter_j = FALSE,
                             threshold = 0.1,
                             method = c("normalized_levenshtein",
-                                       "levenshtein", "hamming"),
+                                       "levenshtein", "hamming",
+                                       "damerau", "nw", "sw"),
+                            normalize = NULL,
+                            dist_mat = NULL,
+                            gap_open = -10,
+                            gap_extend = -1,
                             weight_mode = c("binary", "weighted"),
                             self_loops = FALSE,
                             return_distances = TRUE) {
@@ -233,23 +309,37 @@ build_edge_list <- function(sequences,
     return(dt_empty)
   }
 
-  # Map method to immApex parameters
-  immapex_normalize <- switch(method,
-    normalized_levenshtein = "maxlen",
-    levenshtein = "none",
-    hamming = "none"
-  )
+  # Resolve immApex parameters from method shorthand
+  resolved <- .resolve_immapex_params(method, normalize)
+  immapex_dist_type <- resolved$dist_type
+  immapex_normalize <- resolved$normalize
 
-  if (filter_v && !is.null(v_genes)) {
-    # V-gene partitioned computation
-    v_groups <- split(seq_len(n), v_genes)
-    edge_parts <- lapply(names(v_groups), function(vg) {
-      idx <- v_groups[[vg]]
+  # Build partitioning groups from V and/or J gene filters
+  if ((filter_v && !is.null(v_genes)) ||
+      (filter_j && !is.null(j_genes))) {
+    # Create composite partition key
+    group_key <- rep("all", n)
+    if (filter_v && !is.null(v_genes)) {
+      group_key <- paste0(group_key, "_", v_genes)
+    }
+    if (filter_j && !is.null(j_genes)) {
+      group_key <- paste0(group_key, "_", j_genes)
+    }
+
+    groups <- split(seq_len(n), group_key)
+    edge_parts <- lapply(names(groups), function(gk) {
+      idx <- groups[[gk]]
       if (length(idx) < 2) return(NULL)
       sub_seqs <- sequences[idx]
 
       el <- .compute_edges_immapex(
-        sub_seqs, threshold, method, immapex_normalize
+        sub_seqs, threshold,
+        dist_type = immapex_dist_type,
+        normalize = immapex_normalize,
+        dist_mat = dist_mat,
+        gap_open = gap_open,
+        gap_extend = gap_extend,
+        method = method
       )
 
       if (is.null(el) || nrow(el) == 0) return(NULL)
@@ -257,13 +347,21 @@ build_edge_list <- function(sequences,
       # Map local indices back to global
       el$from <- idx[as.integer(el$from)]
       el$to <- idx[as.integer(el$to)]
-      el$v_gene <- vg
+      if (filter_v && !is.null(v_genes)) {
+        el$v_gene <- v_genes[idx[1]]
+      }
       el
     })
     edges <- data.table::rbindlist(edge_parts, fill = TRUE)
   } else {
     edges <- .compute_edges_immapex(
-      sequences, threshold, method, immapex_normalize
+      sequences, threshold,
+      dist_type = immapex_dist_type,
+      normalize = immapex_normalize,
+      dist_mat = dist_mat,
+      gap_open = gap_open,
+      gap_extend = gap_extend,
+      method = method
     )
     if (!is.null(edges) && nrow(edges) > 0) {
       edges <- data.table::as.data.table(edges)
@@ -301,13 +399,15 @@ build_edge_list <- function(sequences,
     edges$weight <- 1
   } else {
     # weighted: 1 - normalized_distance
-    if (method == "normalized_levenshtein") {
+    if (immapex_normalize != "none") {
+      # Distances are already normalised to [0, 1]
       edges$weight <- 1 - edges$distance
     } else {
-      # For raw levenshtein/hamming, normalize by max sequence length in pair
+      # Raw distances; normalise by max sequence length in pair
       len_from <- nchar(sequences[edges$from])
       len_to <- nchar(sequences[edges$to])
       max_len <- pmax(len_from, len_to)
+      max_len[max_len == 0] <- 1
       edges$weight <- 1 - edges$distance / max_len
     }
     edges$weight <- pmax(edges$weight, 0)
@@ -321,38 +421,88 @@ build_edge_list <- function(sequences,
 }
 
 
+#' Resolve immApex parameters from method shorthand
+#'
+#' Maps the user-facing \code{method} name to the \code{dist_type} and
+#' \code{normalize} parameters expected by \code{immApex::buildNetwork()}.
+#'
+#' @param method User-facing method name.
+#' @param normalize User-specified normalisation (NULL = auto).
+#' @return Named list with \code{dist_type} and \code{normalize}.
+#' @noRd
+.resolve_immapex_params <- function(method, normalize = NULL) {
+  if (method == "normalized_levenshtein") {
+    dist_type <- "levenshtein"
+    norm <- normalize %||% "maxlen"
+  } else if (method %in% c("levenshtein", "hamming", "damerau")) {
+    dist_type <- method
+    norm <- normalize %||% "none"
+  } else if (method %in% c("nw", "sw")) {
+    dist_type <- method
+    norm <- normalize %||% "maxlen"
+  } else {
+    stop("Unknown method: ", method, call. = FALSE)
+  }
+  list(dist_type = dist_type, normalize = norm)
+}
+
+
 #' Compute edges using immApex backend
 #'
 #' Calls \code{immApex::buildNetwork()} to compute pairwise distances
 #' and returns edges within the specified distance threshold.
-#' immApex versions may interpret the threshold parameter as either a
-#' distance cutoff or a similarity cutoff, so we always re-filter the
-#' returned edges ourselves to guarantee \code{distance <= threshold}.
+#' immApex versions may interpret the threshold parameter differently,
+#' so we always re-filter the returned edges ourselves to guarantee
+#' \code{distance <= threshold}.
 #'
 #' @param seqs Character vector of sequences.
 #' @param threshold Numeric distance threshold.
-#' @param method Distance method name.
+#' @param dist_type immApex dist_type parameter.
 #' @param normalize immApex normalize parameter.
+#' @param dist_mat Substitution matrix name or matrix object.
+#' @param gap_open Gap opening penalty.
+#' @param gap_extend Gap extension penalty.
+#' @param method Original user-facing method name (for fallback logic).
 #' @return data.table with from, to, distance columns or NULL.
 #' @noRd
-.compute_edges_immapex <- function(seqs, threshold, method, normalize) {
+.compute_edges_immapex <- function(seqs, threshold,
+                                   dist_type = "levenshtein",
+                                   normalize = "none",
+                                   dist_mat = NULL,
+                                   gap_open = -10,
+                                   gap_extend = -1,
+                                   method = "normalized_levenshtein") {
   n <- length(seqs)
   if (n < 2) return(NULL)
 
-  dist_type <- if (method == "hamming") "hamming" else "levenshtein"
+  # Build the call arguments
+  call_args <- list(
+    input.sequences = seqs,
+    threshold = threshold,
+    dist_type = dist_type,
+    normalize = normalize,
+    output = "edges",
+    weight = "dist"
+  )
+
+  # Add alignment-specific parameters
+  if (dist_type %in% c("nw", "sw")) {
+    if (!is.null(dist_mat)) call_args$dist_mat <- dist_mat
+    call_args$gap_open <- gap_open
+    call_args$gap_extend <- gap_extend
+  }
 
   el <- tryCatch(
-    immApex::buildNetwork(
-      input.sequences = seqs,
-      threshold = threshold,
-      dist_type = dist_type,
-      normalize = normalize,
-      output = "edges",
-      weight = "dist"
-    ),
+    do.call(immApex::buildNetwork, call_args),
     error = function(e) {
-      # Fallback to stringdist if immApex fails
-      .compute_edges_stringdist(seqs, threshold, method)
+      # Fallback to stringdist for edit-distance metrics only
+      if (method %in% c("normalized_levenshtein", "levenshtein",
+                         "hamming", "damerau")) {
+        .compute_edges_stringdist(seqs, threshold, method)
+      } else {
+        stop("immApex::buildNetwork() failed for method '",
+             method, "': ", conditionMessage(e), call. = FALSE)
+      }
     }
   )
 
@@ -365,10 +515,8 @@ build_edge_list <- function(sequences,
   }
   el <- data.table::as.data.table(el)
 
-  # Ensure distances are normalised for normalized_levenshtein
-  # immApex with normalize="maxlen" should already return normalised
-  # values, but if the column contains raw edit distances, normalise now.
-  if (method == "normalized_levenshtein" && "distance" %in% names(el)) {
+  # Ensure distances are normalised when they should be
+  if (normalize != "none" && "distance" %in% names(el)) {
     max_dist <- max(el$distance, na.rm = TRUE)
     if (max_dist > 1) {
       # Distances are raw counts; normalise by max sequence length
@@ -396,7 +544,9 @@ build_edge_list <- function(sequences,
   sd_method <- switch(method,
     normalized_levenshtein = "lv",
     levenshtein = "lv",
-    hamming = "hamming"
+    hamming = "hamming",
+    damerau = "dl",
+    "lv"
   )
 
   dm <- stringdist::stringdistmatrix(seqs, seqs, method = sd_method)
@@ -421,11 +571,12 @@ build_edge_list <- function(sequences,
 
 #' Convert an edge list to an igraph object
 #'
-#' @param edge_list A data.frame or data.table with at least `from` and `to`
-#'   columns (integer indices or character names).
-#' @param vertex_data Optional data.frame of vertex attributes. Must contain
-#'   a `name` column.
-#' @param weight_mode Edge weighting mode (`"binary"` or `"weighted"`).
+#' @param edge_list A data.frame or data.table with at least \code{from}
+#'   and \code{to} columns (integer indices or character names).
+#' @param vertex_data Optional data.frame of vertex attributes. Must
+#'   contain a \code{name} column.
+#' @param weight_mode Edge weighting mode (\code{"binary"} or
+#'   \code{"weighted"}).
 #' @param directed Logical. Create a directed graph? Default FALSE.
 #'
 #' @return An undirected igraph object.
@@ -442,10 +593,14 @@ as_network <- function(edge_list,
 
   if (is.null(edge_list) || nrow(edge_list) == 0) {
     if (!is.null(vertex_data)) {
-      g <- igraph::make_empty_graph(n = nrow(vertex_data), directed = directed)
+      g <- igraph::make_empty_graph(
+        n = nrow(vertex_data), directed = directed
+      )
       igraph::V(g)$name <- as.character(vertex_data$name)
       for (col in setdiff(names(vertex_data), "name")) {
-        g <- igraph::set_vertex_attr(g, col, value = vertex_data[[col]])
+        g <- igraph::set_vertex_attr(
+          g, col, value = vertex_data[[col]]
+        )
       }
     } else {
       g <- igraph::make_empty_graph(directed = directed)
@@ -460,8 +615,9 @@ as_network <- function(edge_list,
   if (!is.null(vertex_data)) {
     vertex_data <- as.data.frame(vertex_data)
     vertex_data$name <- as.character(vertex_data$name)
-    g <- igraph::graph_from_data_frame(el, directed = directed,
-                                        vertices = vertex_data)
+    g <- igraph::graph_from_data_frame(
+      el, directed = directed, vertices = vertex_data
+    )
   } else {
     g <- igraph::graph_from_data_frame(el, directed = directed)
   }
@@ -474,7 +630,8 @@ as_network <- function(edge_list,
 #'
 #' @param graph An igraph object.
 #'
-#' @return A data.table with edge attributes including `from` and `to`.
+#' @return A data.table with edge attributes including \code{from} and
+#'   \code{to}.
 #' @export
 #'
 #' @examples
