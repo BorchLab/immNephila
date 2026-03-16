@@ -1,0 +1,220 @@
+---
+title: "Introduction to immNephila"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Introduction to immNephila}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 5
+)
+```
+
+## Overview
+
+immNephila constructs TCR/BCR sequence-similarity networks with pluggable
+edge weight modes, extracts topological features at multiple resolutions
+via PAGA-style graph abstraction, and computes repertoire-level distances
+via optimal transport.
+
+## Quick Start
+
+```{r quickstart}
+library(immNephila)
+data(nephila_example)
+head(nephila_example)
+table(nephila_example$sample_id)
+```
+
+### Build a Binary Network
+
+```{r binary-network}
+sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+
+g_binary <- build_network(sub, weight_mode = "binary", threshold = 0.15,
+                          filter_v = FALSE)
+g_binary
+```
+
+### Build a Weighted Network
+
+```{r weighted-network}
+g_weighted <- build_network(sub, weight_mode = "weighted", threshold = 0.15,
+                            filter_v = FALSE)
+g_weighted
+```
+
+## Network Construction in Detail
+
+`build_network()` accepts a data.frame with CDR3 amino acid sequences and
+optional V gene annotations. Key parameters:
+
+- **`weight_mode`**: `"binary"` (edge present/absent) or `"weighted"`
+  (edge weight = 1 - normalized distance)
+- **`threshold`**: Maximum distance for edge inclusion (0-1 for normalized
+  metrics)
+- **`filter_v`**: If TRUE, only compute distances within V-gene groups
+  (dramatic speedup for large datasets)
+- **`method`**: Distance metric (`"normalized_levenshtein"`,
+  `"levenshtein"`, `"hamming"`)
+
+## Network Metrics
+
+```{r metrics}
+s <- summarize_network(g_weighted,
+                       metrics = c("basic", "degree", "clustering"))
+s
+```
+
+### Identify Hub Nodes
+
+```{r hubs}
+hubs <- public_hubs(g_weighted, top_n = 5)
+hubs[, c("name", "degree", "cdr3_aa")]
+```
+
+## Visualization
+
+```{r plot-network, fig.width=7, fig.height=6}
+plot_network(g_weighted, size_by = "degree", title = "Patient 01 Pre-Treatment")
+```
+
+```{r plot-degree}
+plot_degree_distribution(g_weighted)
+```
+
+```{r plot-weights}
+plot_edge_weight_distribution(g_weighted, title = "Edge Weight Distribution")
+```
+
+## Comparing Networks
+
+```{r compare}
+s1 <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+s2 <- nephila_example[nephila_example$sample_id == "patient_04_pre", ]
+
+g1 <- build_network(s1, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
+g2 <- build_network(s2, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
+
+comp <- compare_networks(stable = g1, rejection = g2, metrics = "basic")
+comp
+```
+
+## Multi-Resolution PAGA Analysis
+
+PAGA (Partition-based Graph Abstraction) creates a coarse-grained summary
+of the network where each node is a community and edges represent
+inter-community connectivity exceeding random expectation.
+
+```{r communities}
+comm <- detect_communities(g_weighted, resolution = 1.0,
+                           objective = "modularity")
+comm
+```
+
+```{r paga}
+pc <- paga_connectivity(g_weighted, comm$membership)
+pg <- build_paga_graph(g_weighted, comm$membership, threshold = 0.5)
+pg
+```
+
+### Multi-Resolution Features
+
+```{r multires}
+mr <- multires_paga_features(g_weighted,
+                             resolutions = c(0.1, 1.0),
+                             objective = "modularity",
+                             threshold = 0.5)
+mr
+```
+
+### Hierarchical Consistency
+
+```{r consistency}
+m1 <- c(1, 1, 1, 2, 2, 2)
+m2 <- c(1, 1, 2, 2, 3, 3)
+hierarchical_consistency(m1, m2, method = "ari")
+```
+
+### Class Diversity
+
+Leinster-Cobbold class diversity generalizes Hill numbers by incorporating
+a similarity matrix. When sequences are similar, they contribute less to
+diversity than equally abundant but dissimilar sequences.
+
+```{r diversity}
+counts <- c(a = 10, b = 5, c = 3, d = 1)
+class_diversity(counts, q = c(0, 1, 2, Inf))
+```
+
+## Optimal Transport for Repertoire Comparison
+
+Optimal transport compares entire repertoire distributions over a shared
+reference graph without lossy feature extraction.
+
+### Build Reference Graph
+
+```{r ref-graph}
+rg <- build_reference_graph(nephila_example, threshold = 0.15,
+                            filter_v = FALSE, verbose = FALSE)
+rg
+```
+
+### Map Distributions and Compute Distances
+
+```{r ot-pipeline}
+# Compute transport cost matrix
+dm <- compute_graph_distances(rg, sparse = FALSE)
+
+# Map samples
+pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+post <- nephila_example[nephila_example$sample_id == "patient_01_post", ]
+
+d_pre <- map_repertoire_distribution(pre, rg)
+d_post <- map_repertoire_distribution(post, rg)
+
+# Wasserstein distance
+w <- repertoire_wasserstein(d_pre, d_post, dm,
+                            method = "sinkhorn", epsilon = 0.1)
+cat("Wasserstein distance:", w$distance, "\n")
+```
+
+### Longitudinal Transport Decomposition
+
+```{r longitudinal}
+lt <- longitudinal_transport(d_pre, d_post, dm,
+                             method = "sinkhorn", epsilon = 0.1)
+lt
+```
+
+### Transport Features
+
+```{r transport-features}
+tf <- transport_features(lt)
+tf
+```
+
+## Filtering and Export
+
+```{r filter}
+g_filt <- filter_network(g_weighted, min_degree = 2)
+cat("Filtered:", igraph::vcount(g_filt), "nodes,",
+    igraph::ecount(g_filt), "edges\n")
+```
+
+```{r export, eval=FALSE}
+export_graphml(g_weighted, "my_network.graphml")
+export_edge_list(g_weighted, "my_edges.csv")
+```
+
+## Session Info
+
+```{r session}
+sessionInfo()
+```
