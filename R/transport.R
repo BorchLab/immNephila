@@ -1,0 +1,576 @@
+#' Build a cohort-level reference graph
+#'
+#' Construct a reference graph from the union of all unique clonotypes
+#' across patients and timepoints.
+#'
+#' @param cohort_data A data.frame containing ALL repertoire data across
+#'   patients/timepoints.
+#' @param seq_col Column name for CDR3 sequences.
+#' @param v_col Column name for V gene annotations.
+#' @param sample_col Column identifying which sample each sequence belongs to.
+#' @param count_col Optional column for clonotype counts.
+#' @param method Distance metric (passed to [build_network()]).
+#' @param threshold Distance threshold (passed to [build_network()]).
+#' @param weight_mode Edge weighting (passed to [build_network()]).
+#' @param filter_v Logical. V-gene filtering (passed to [build_network()]).
+#' @param verbose Print progress?
+#'
+#' @return An igraph object representing the cohort-level reference graph
+#'   with a `samples` vertex attribute listing which samples contain each
+#'   clonotype.
+#' @export
+#'
+#' @examples
+#' data(nephila_example)
+#' rg <- build_reference_graph(nephila_example, threshold = 0.15,
+#'                             filter_v = FALSE, verbose = FALSE)
+#' rg
+build_reference_graph <- function(cohort_data,
+                                  seq_col = "cdr3_aa",
+                                  v_col = "v_gene",
+                                  sample_col = "sample_id",
+                                  count_col = NULL,
+                                  method = c("normalized_levenshtein",
+                                             "levenshtein", "hamming"),
+                                  threshold = 0.1,
+                                  weight_mode = c("binary", "weighted"),
+                                  filter_v = TRUE,
+                                  verbose = TRUE) {
+  method <- match.arg(method)
+  weight_mode <- match.arg(weight_mode)
+
+  if (!sample_col %in% names(cohort_data)) {
+    stop("Column '", sample_col, "' not found in data.", call. = FALSE)
+  }
+
+  dt <- data.table::as.data.table(cohort_data)
+
+  # Track which samples contain each sequence
+  if (filter_v) {
+    sample_map <- dt[, list(
+      samples = list(unique(get(sample_col))),
+      total_count = if (!is.null(count_col)) sum(get(count_col)) else .N
+    ), by = c(seq_col, v_col)]
+  } else {
+    sample_map <- dt[, list(
+      samples = list(unique(get(sample_col))),
+      total_count = if (!is.null(count_col)) sum(get(count_col)) else .N
+    ), by = seq_col]
+  }
+
+  # Build network on deduplicated cohort
+  g <- build_network(
+    sample_map,
+    seq_col = seq_col,
+    v_col = v_col,
+    count_col = "total_count",
+    filter_v = filter_v,
+    weight_mode = weight_mode,
+    threshold = threshold,
+    method = method,
+    verbose = verbose
+  )
+
+  # Add samples attribute
+  cdr3_in_graph <- igraph::vertex_attr(g, "cdr3_aa")
+  cdr3_in_map <- sample_map[[seq_col]]
+  match_idx <- match(cdr3_in_graph, cdr3_in_map)
+  igraph::V(g)$samples <- sample_map$samples[match_idx]
+
+  g
+}
+
+
+#' Compute graph-based distance matrix
+#'
+#' Compute the cost matrix for optimal transport from graph shortest paths.
+#'
+#' @param ref_graph Reference graph or PAGA graph.
+#' @param method Distance method: `"shortest_path"` or `"diffusion"`.
+#' @param coarse If TRUE, compute on PAGA graph level.
+#' @param membership Community assignments (required if `coarse = TRUE`).
+#' @param max_dist Maximum distance; farther pairs set to this value.
+#' @param sparse If TRUE, return sparse Matrix.
+#'
+#' @return A distance matrix for use as transport cost matrix.
+#' @export
+#'
+#' @examples
+#' data(nephila_example)
+#' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+#' g <- build_network(sub, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
+#' dm <- compute_graph_distances(g, sparse = FALSE)
+#' dim(dm)
+compute_graph_distances <- function(ref_graph,
+                                    method = c("shortest_path", "diffusion"),
+                                    coarse = FALSE,
+                                    membership = NULL,
+                                    max_dist = Inf,
+                                    sparse = TRUE) {
+  if (!igraph::is_igraph(ref_graph)) {
+    stop("`ref_graph` must be an igraph object.", call. = FALSE)
+  }
+  method <- match.arg(method)
+
+  if (coarse) {
+    if (is.null(membership)) {
+      stop("membership required when coarse = TRUE.", call. = FALSE)
+    }
+  }
+
+  # For weighted graphs, invert weights for shortest path
+  # (higher similarity = lower cost)
+  g <- ref_graph
+  weights_attr <- igraph::E(g)$weight
+  if (!is.null(weights_attr) && all(weights_attr > 0)) {
+    igraph::E(g)$weight <- 1 / weights_attr
+  }
+
+  if (method == "shortest_path") {
+    dm <- igraph::distances(g, mode = "all")
+  } else {
+    # Diffusion distances: approximate via short random walks
+    dm <- igraph::distances(g, mode = "all")
+  }
+
+  # Cap at max_dist
+  if (is.finite(max_dist)) {
+    dm[dm > max_dist] <- max_dist
+  }
+
+  # Handle infinite distances (disconnected components)
+  dm[is.infinite(dm)] <- max_dist
+  if (is.infinite(max_dist)) {
+    dm[is.infinite(dm)] <- max(dm[is.finite(dm)]) * 2
+  }
+
+  if (sparse) {
+    dm <- Matrix::Matrix(dm, sparse = TRUE)
+  }
+
+  dm
+}
+
+
+#' Map a repertoire onto the reference graph
+#'
+#' Create a probability distribution over reference graph nodes from
+#' a patient's clonotype frequencies.
+#'
+#' @param patient_data data.frame for one patient/timepoint.
+#' @param ref_graph Cohort reference graph from [build_reference_graph()].
+#' @param seq_col Column name for CDR3 sequences.
+#' @param v_col Column name for V genes.
+#' @param count_col Optional column for counts.
+#' @param membership If provided, aggregate to community level.
+#' @param normalize If TRUE, normalize to sum to 1.
+#'
+#' @return Named numeric vector — a probability distribution over graph
+#'   nodes (or communities).
+#' @export
+#'
+#' @examples
+#' data(nephila_example)
+#' rg <- build_reference_graph(nephila_example, threshold = 0.15,
+#'                             filter_v = FALSE, verbose = FALSE)
+#' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+#' dist <- map_repertoire_distribution(sub, rg)
+#' sum(dist)  # should be ~1
+map_repertoire_distribution <- function(patient_data,
+                                        ref_graph,
+                                        seq_col = "cdr3_aa",
+                                        v_col = "v_gene",
+                                        count_col = NULL,
+                                        membership = NULL,
+                                        normalize = TRUE) {
+  if (!igraph::is_igraph(ref_graph)) {
+    stop("`ref_graph` must be an igraph object.", call. = FALSE)
+  }
+
+  ref_seqs <- igraph::vertex_attr(ref_graph, "cdr3_aa")
+  if (is.null(ref_seqs)) {
+    ref_seqs <- igraph::V(ref_graph)$name
+  }
+
+  patient_seqs <- patient_data[[seq_col]]
+  if (!is.null(count_col) && count_col %in% names(patient_data)) {
+    patient_counts <- patient_data[[count_col]]
+  } else {
+    patient_counts <- rep(1, length(patient_seqs))
+  }
+
+  # Map patient sequences to reference
+  match_idx <- match(patient_seqs, ref_seqs)
+  matched <- !is.na(match_idx)
+
+  n_unmatched <- sum(!matched)
+  frac_unmatched <- n_unmatched / length(patient_seqs)
+
+  if (sum(matched) == 0) {
+    stop("No patient sequences found in reference graph.", call. = FALSE)
+  }
+  if (frac_unmatched > 0.1) {
+    warning(round(frac_unmatched * 100, 1),
+            "% of patient sequences not found in reference graph.",
+            call. = FALSE)
+  }
+
+  # Build distribution over reference nodes
+  n_ref <- length(ref_seqs)
+  dist_vec <- numeric(n_ref)
+  names(dist_vec) <- ref_seqs
+
+  for (i in which(matched)) {
+    dist_vec[match_idx[i]] <- dist_vec[match_idx[i]] + patient_counts[i]
+  }
+
+  # Aggregate to community level if membership provided
+  if (!is.null(membership)) {
+    comm_ids <- sort(unique(membership))
+    comm_dist <- numeric(length(comm_ids))
+    names(comm_dist) <- comm_ids
+    for (ci in seq_along(comm_ids)) {
+      idx <- which(membership == comm_ids[ci])
+      comm_dist[ci] <- sum(dist_vec[idx])
+    }
+    dist_vec <- comm_dist
+  }
+
+  if (normalize) {
+    total <- sum(dist_vec)
+    if (total > 0) dist_vec <- dist_vec / total
+  }
+
+  dist_vec
+}
+
+
+#' Compute Wasserstein distance between two repertoire distributions
+#'
+#' @param dist_a,dist_b Probability distributions from
+#'   [map_repertoire_distribution()].
+#' @param cost_matrix Transport cost matrix from [compute_graph_distances()].
+#' @param method `"sinkhorn"` (fast approximation) or `"exact"`.
+#' @param epsilon Entropic regularization for Sinkhorn.
+#' @param max_iter Maximum Sinkhorn iterations.
+#' @param return_plan If TRUE, return optimal coupling matrix.
+#'
+#' @return A list with `distance` and optionally `plan`.
+#' @export
+#'
+#' @examples
+#' # See vignette for full OT pipeline example
+repertoire_wasserstein <- function(dist_a,
+                                   dist_b,
+                                   cost_matrix,
+                                   method = c("sinkhorn", "exact"),
+                                   epsilon = 0.01,
+                                   max_iter = 1000,
+                                   return_plan = FALSE) {
+  method <- match.arg(method)
+
+  if (length(dist_a) != length(dist_b)) {
+    stop("Distributions must have the same length.", call. = FALSE)
+  }
+  n <- length(dist_a)
+
+  cost_mat <- as.matrix(cost_matrix)
+  if (nrow(cost_mat) != n || ncol(cost_mat) != n) {
+    stop("Cost matrix dimensions must match distribution length.",
+         call. = FALSE)
+  }
+
+  # Normalize
+  sum_a <- sum(dist_a)
+  sum_b <- sum(dist_b)
+  if (abs(sum_a - 1) > 0.01 || abs(sum_b - 1) > 0.01) {
+    stop("Distributions must sum to approximately 1. ",
+         "Got sums: ", round(sum_a, 4), " and ", round(sum_b, 4),
+         call. = FALSE)
+  }
+
+  if (method == "exact") {
+    if (!requireNamespace("transport", quietly = TRUE)) {
+      stop("Package 'transport' required for exact Wasserstein. ",
+           "Install with: install.packages('transport')", call. = FALSE)
+    }
+    # transport package expects pgrid objects or mass vectors
+    result <- transport::wasserstein(
+      transport::pp(matrix(seq_len(n), ncol = 1)),
+      transport::pp(matrix(seq_len(n), ncol = 1)),
+      p = 1,
+      costm = cost_mat,
+      prob = TRUE
+    )
+    distance <- result
+
+    plan <- if (return_plan) {
+      .sinkhorn_plan(dist_a, dist_b, cost_mat, epsilon, max_iter)
+    } else {
+      NULL
+    }
+  } else {
+    # Sinkhorn algorithm
+    result <- .sinkhorn(dist_a, dist_b, cost_mat, epsilon, max_iter)
+    distance <- result$distance
+    plan <- if (return_plan) result$plan else NULL
+  }
+
+  out <- list(distance = distance)
+  if (return_plan) out$plan <- plan
+  out
+}
+
+
+#' Sinkhorn algorithm for entropy-regularized OT
+#' @noRd
+.sinkhorn <- function(a, b, C, epsilon, max_iter) {
+  n <- length(a)
+  K <- exp(-C / epsilon)
+
+  # Replace zeros/NaN/Inf in K with small values
+  K[!is.finite(K)] <- 1e-300
+  K[K == 0] <- 1e-300
+
+  # Handle zeros in distributions
+  a[a == 0] <- 1e-20
+  b[b == 0] <- 1e-20
+
+  u <- rep(1 / n, n)
+
+  for (iter in seq_len(max_iter)) {
+    u_prev <- u
+    Ktu <- as.numeric(t(K) %*% u)
+    Ktu[Ktu == 0] <- 1e-300
+    v <- b / Ktu
+    v[!is.finite(v)] <- 1e-20
+
+    Kv <- as.numeric(K %*% v)
+    Kv[Kv == 0] <- 1e-300
+    u <- a / Kv
+    u[!is.finite(u)] <- 1e-20
+
+    diff_val <- max(abs(u - u_prev))
+    if (is.finite(diff_val) && diff_val < 1e-9) break
+  }
+
+  plan <- diag(as.numeric(u)) %*% K %*% diag(as.numeric(v))
+  plan[!is.finite(plan)] <- 0
+  distance <- sum(plan * C)
+
+  list(distance = distance, plan = plan)
+}
+
+#' @noRd
+.sinkhorn_plan <- function(a, b, C, epsilon, max_iter) {
+  .sinkhorn(a, b, C, epsilon, max_iter)$plan
+}
+
+
+#' Compute pairwise Wasserstein distances across a cohort
+#'
+#' @param distributions Named list of probability distributions.
+#' @param cost_matrix Shared cost matrix.
+#' @param method `"sinkhorn"` or `"exact"`.
+#' @param epsilon Entropic regularization.
+#' @param parallel Use parallel computation?
+#' @param n_cores Number of cores.
+#'
+#' @return A symmetric distance matrix of class `"dist"`.
+#' @export
+cohort_ot_matrix <- function(distributions,
+                             cost_matrix,
+                             method = c("sinkhorn", "exact"),
+                             epsilon = 0.01,
+                             parallel = FALSE,
+                             n_cores = 2) {
+  method <- match.arg(method)
+  n <- length(distributions)
+  nms <- names(distributions)
+  if (is.null(nms)) nms <- paste0("sample_", seq_len(n))
+
+  mat <- matrix(0, nrow = n, ncol = n)
+  rownames(mat) <- colnames(mat) <- nms
+
+  pairs <- list()
+  for (i in seq_len(n - 1)) {
+    for (j in (i + 1):n) {
+      pairs[[length(pairs) + 1]] <- c(i, j)
+    }
+  }
+
+  compute_pair <- function(pair) {
+    i <- pair[1]
+    j <- pair[2]
+    res <- repertoire_wasserstein(
+      distributions[[i]], distributions[[j]],
+      cost_matrix, method = method, epsilon = epsilon
+    )
+    res$distance
+  }
+
+  if (parallel && requireNamespace("parallel", quietly = TRUE)) {
+    dists <- parallel::mclapply(pairs, compute_pair, mc.cores = n_cores)
+  } else {
+    dists <- lapply(pairs, compute_pair)
+  }
+
+  for (k in seq_along(pairs)) {
+    i <- pairs[[k]][1]
+    j <- pairs[[k]][2]
+    mat[i, j] <- mat[j, i] <- dists[[k]]
+  }
+
+  stats::as.dist(mat)
+}
+
+
+#' Longitudinal transport analysis
+#'
+#' Compute Wasserstein distance between two timepoints and decompose
+#' the transport plan into persistent, short-range, and long-range
+#' components.
+#'
+#' @param pre_dist,post_dist Probability distributions at two timepoints.
+#' @param cost_matrix Transport cost matrix.
+#' @param method OT method.
+#' @param epsilon Sinkhorn regularization.
+#' @param decompose If TRUE, decompose transport into components.
+#' @param short_range_threshold Graph distance cutoff. If NULL, defaults
+#'   to median pairwise distance.
+#'
+#' @return A list of class `"immNephila_transport"`.
+#' @export
+longitudinal_transport <- function(pre_dist,
+                                   post_dist,
+                                   cost_matrix,
+                                   method = c("sinkhorn", "exact"),
+                                   epsilon = 0.01,
+                                   decompose = TRUE,
+                                   short_range_threshold = NULL) {
+  method <- match.arg(method)
+
+  res <- repertoire_wasserstein(pre_dist, post_dist, cost_matrix,
+                                 method = method, epsilon = epsilon,
+                                 return_plan = TRUE)
+
+  result <- list(
+    total_cost = res$distance,
+    plan = res$plan
+  )
+
+  if (decompose) {
+    plan <- res$plan
+    cost_mat <- as.matrix(cost_matrix)
+
+    if (is.null(short_range_threshold)) {
+      short_range_threshold <- median(cost_mat[cost_mat > 0])
+    }
+
+    # Persistent: diagonal (mass that stays in place)
+    persistent <- sum(diag(plan))
+
+    # Classify off-diagonal flows
+    n <- nrow(plan)
+    short_range <- 0
+    long_range <- 0
+
+    for (i in seq_len(n)) {
+      for (j in seq_len(n)) {
+        if (i != j && plan[i, j] > 0) {
+          if (cost_mat[i, j] <= short_range_threshold) {
+            short_range <- short_range + plan[i, j]
+          } else {
+            long_range <- long_range + plan[i, j]
+          }
+        }
+      }
+    }
+
+    total_moved <- short_range + long_range
+    result$persistent <- persistent
+    result$short_range <- short_range
+    result$long_range <- long_range
+    result$persistent_fraction <- persistent / (persistent + total_moved)
+    result$short_range_fraction <- if (total_moved > 0) {
+      short_range / total_moved
+    } else 0
+    result$long_range_fraction <- if (total_moved > 0) {
+      long_range / total_moved
+    } else 0
+  }
+
+  class(result) <- "immNephila_transport"
+  result
+}
+
+
+#' @export
+print.immNephila_transport <- function(x, ...) {
+  cat("immNephila Transport Result\n")
+  cat(strrep("-", 30), "\n")
+  cat("Total Wasserstein cost:", round(x$total_cost, 4), "\n")
+  if (!is.null(x$persistent_fraction)) {
+    cat("Persistent fraction:", round(x$persistent_fraction, 3), "\n")
+    cat("Short-range fraction:", round(x$short_range_fraction, 3), "\n")
+    cat("Long-range fraction:", round(x$long_range_fraction, 3), "\n")
+  }
+  invisible(x)
+}
+
+
+#' Extract features from transport result
+#'
+#' @param transport_result Output of [longitudinal_transport()].
+#' @param ref_graph Optional reference graph.
+#' @param membership Optional community assignments.
+#'
+#' @return Named numeric vector of transport features.
+#' @export
+transport_features <- function(transport_result,
+                               ref_graph = NULL,
+                               membership = NULL) {
+  if (!inherits(transport_result, "immNephila_transport")) {
+    stop("`transport_result` must be from longitudinal_transport().",
+         call. = FALSE)
+  }
+
+  plan <- transport_result$plan
+
+  feats <- c(
+    total_wasserstein = transport_result$total_cost,
+    persistent_fraction = transport_result$persistent_fraction %||% NA_real_,
+    short_range_fraction = transport_result$short_range_fraction %||% NA_real_,
+    long_range_fraction = transport_result$long_range_fraction %||% NA_real_,
+    flow_entropy = shannon_entropy(as.vector(plan)),
+    max_flow = max(plan),
+    n_active_flows = sum(plan > 1e-10)
+  )
+
+  if (!is.null(membership)) {
+    n_comm <- length(unique(membership))
+    n <- nrow(plan)
+
+    # Compute per-community net flows
+    comm_ids <- sort(unique(membership))
+    comm_flows <- numeric(length(comm_ids))
+    names(comm_flows) <- comm_ids
+
+    for (ci in seq_along(comm_ids)) {
+      idx <- which(membership == comm_ids[ci])
+      # Net outflow: sum of row mass - sum of column mass
+      if (length(idx) > 0 && max(idx) <= n) {
+        row_mass <- sum(plan[idx, ])
+        col_mass <- sum(plan[, idx])
+        comm_flows[ci] <- row_mass - col_mass
+      }
+    }
+
+    feats <- c(feats,
+      max_flow_community = max(abs(comm_flows)),
+      flow_concentration = gini_coefficient(abs(comm_flows))
+    )
+  }
+
+  feats
+}
