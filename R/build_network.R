@@ -180,7 +180,14 @@ build_network <- function(data,
 
   # Extract and standardise input from diverse sources
   if (.needs_extraction(data)) {
-    data <- .extract_input(data, chains = chains, group.by = group.by)
+    if (chain_mode == "paired") {
+      # Paired mode: extract both chains and merge by barcode
+      paired_chains <- .resolve_paired_chains(chains)
+      data <- .extract_paired_input(data, chains = paired_chains,
+                                    group.by = group.by)
+    } else {
+      data <- .extract_input(data, chains = chains, group.by = group.by)
+    }
   } else if (is.data.frame(data)) {
     data <- .standardize_colnames(as.data.frame(data))
   } else {

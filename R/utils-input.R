@@ -162,6 +162,176 @@
 }
 
 
+#' Extract paired-chain data from single-cell or scRepertoire input
+#'
+#' Calls \code{immApex::getIR()} separately for the alpha and beta
+#' (or heavy and light) chains, then merges by barcode into a wide-format
+#' data.frame with columns for both chains. Metadata from single-cell
+#' objects is carried forward for use in downstream analyses (e.g.,
+#' community analysis, PAGA partitions).
+#'
+#' @param input A Seurat object, SingleCellExperiment object, or a list
+#'   from \code{combineTCR()}/\code{combineBCR()}.
+#' @param chains A length-2 character vector specifying which chains to
+#'   pair, e.g. \code{c("TRA", "TRB")} or \code{c("Heavy", "Light")}.
+#' @param group.by Optional metadata column name for grouping/sample ID.
+#' @param meta_cols Character vector of additional metadata column names
+#'   to carry forward from the single-cell object. When \code{NULL}
+#'   (the default), common columns like cluster labels and cell type
+#'   annotations are auto-detected. Set to \code{character(0)} to skip.
+#'
+#' @return A data.frame with columns \code{cdr3_aa_alpha},
+#'   \code{v_gene_alpha}, \code{cdr3_aa_beta}, \code{v_gene_beta},
+#'   \code{barcode}, and any requested metadata columns. Rows with
+#'   missing data on either chain are retained (as NA) so downstream
+#'   functions can filter as needed.
+#' @noRd
+.extract_paired_input <- function(input,
+                                  chains = c("TRA", "TRB"),
+                                  group.by = NULL,
+                                  meta_cols = NULL) {
+
+    if (length(chains) != 2) {
+        stop("`chains` must be length 2 for paired extraction ",
+             "(e.g., c('TRA', 'TRB')).", call. = FALSE)
+    }
+
+    chain_alpha <- chains[1]
+    chain_beta  <- chains[2]
+
+    # --- Extract each chain via getIR ---
+    ir_alpha <- immApex::getIR(
+        input.data = input,
+        chains = chain_alpha,
+        sequence.type = "aa"
+    )
+    ir_beta <- immApex::getIR(
+        input.data = input,
+        chains = chain_beta,
+        sequence.type = "aa"
+    )
+
+    # Handle grouped (list) returns
+    if (is.list(ir_alpha) && !is.data.frame(ir_alpha)) {
+        ir_alpha <- .combine_grouped_ir(ir_alpha, group.by)
+    }
+    if (is.list(ir_beta) && !is.data.frame(ir_beta)) {
+        ir_beta <- .combine_grouped_ir(ir_beta, group.by)
+    }
+
+    ir_alpha <- as.data.frame(ir_alpha)
+    ir_beta  <- as.data.frame(ir_beta)
+
+    # Standardise column names on each chain individually
+    ir_alpha <- .standardize_colnames(ir_alpha)
+    ir_beta  <- .standardize_colnames(ir_beta)
+
+    # Rename to alpha/beta suffixed columns
+    alpha_rename <- c(cdr3_aa = "cdr3_aa_alpha", v_gene = "v_gene_alpha",
+                      d_gene = "d_gene_alpha", j_gene = "j_gene_alpha",
+                      c_gene = "c_gene_alpha")
+    beta_rename <- c(cdr3_aa = "cdr3_aa_beta", v_gene = "v_gene_beta",
+                     d_gene = "d_gene_beta", j_gene = "j_gene_beta",
+                     c_gene = "c_gene_beta")
+
+    for (old in names(alpha_rename)) {
+        if (old %in% names(ir_alpha)) {
+            names(ir_alpha)[names(ir_alpha) == old] <- alpha_rename[old]
+        }
+    }
+    for (old in names(beta_rename)) {
+        if (old %in% names(ir_beta)) {
+            names(ir_beta)[names(ir_beta) == old] <- beta_rename[old]
+        }
+    }
+
+    # Keep only relevant columns for each chain
+    alpha_keep <- intersect(
+        names(ir_alpha),
+        c("barcode", "cdr3_aa_alpha", "v_gene_alpha",
+          "d_gene_alpha", "j_gene_alpha", "c_gene_alpha")
+    )
+    beta_keep <- intersect(
+        names(ir_beta),
+        c("barcode", "cdr3_aa_beta", "v_gene_beta",
+          "d_gene_beta", "j_gene_beta", "c_gene_beta")
+    )
+
+    ir_alpha <- ir_alpha[, alpha_keep, drop = FALSE]
+    ir_beta  <- ir_beta[, beta_keep, drop = FALSE]
+
+    # Merge by barcode (full outer join to keep cells with only one chain)
+    if ("barcode" %in% names(ir_alpha) && "barcode" %in% names(ir_beta)) {
+        paired <- merge(ir_alpha, ir_beta, by = "barcode", all = TRUE)
+    } else {
+        # If no barcode, fall back to row-wise cbind (same order assumed)
+        paired <- cbind(ir_alpha, ir_beta)
+    }
+
+    # --- Carry forward metadata from single-cell objects ---
+    if (inherits(input, "Seurat") ||
+        inherits(input, "SingleCellExperiment")) {
+        meta <- immApex:::.grabMeta(input)
+
+        # Auto-detect useful metadata columns if not specified
+        if (is.null(meta_cols)) {
+            # Include group.by plus common annotation columns
+            candidate_cols <- c(group.by, "cluster", "seurat_clusters",
+                                "celltype", "cell_type", "CellType",
+                                "orig.ident", "Phase", "nCount_RNA",
+                                "nFeature_RNA")
+            meta_cols <- intersect(candidate_cols, names(meta))
+        }
+
+        if (length(meta_cols) > 0 && "barcode" %in% names(paired)) {
+            # Add barcode to meta if not present
+            if (!"barcode" %in% names(meta)) {
+                meta$barcode <- rownames(meta)
+            }
+            meta_subset <- meta[, c("barcode", meta_cols), drop = FALSE]
+            meta_subset <- meta_subset[!duplicated(meta_subset$barcode), ]
+            paired <- merge(paired, meta_subset, by = "barcode", all.x = TRUE)
+        }
+    }
+
+    # Add sample_id from group.by if available
+    if (!is.null(group.by) && group.by %in% names(paired) &&
+        !"sample_id" %in% names(paired)) {
+        paired$sample_id <- paired[[group.by]]
+    }
+
+    paired
+}
+
+
+#' Resolve a single chain identifier to a paired-chain vector
+#'
+#' Maps a single chain name (e.g., \code{"TRB"}) to the corresponding
+#' alpha+beta pair (e.g., \code{c("TRA", "TRB")}). If already length 2,
+#' returns as-is.
+#'
+#' @param chains Character vector of length 1 or 2.
+#' @return Character vector of length 2: c(alpha/light, beta/heavy).
+#' @noRd
+.resolve_paired_chains <- function(chains) {
+    if (length(chains) == 2) return(chains)
+    chain_pairs <- list(
+        TRA   = c("TRA", "TRB"),
+        TRB   = c("TRA", "TRB"),
+        Heavy = c("Light", "Heavy"),
+        Light = c("Light", "Heavy"),
+        IGH   = c("IGL", "IGH"),
+        IGL   = c("IGL", "IGH")
+    )
+    if (chains %in% names(chain_pairs)) {
+        return(chain_pairs[[chains]])
+    }
+    stop("Cannot resolve paired chains from '", chains,
+         "'. Provide a length-2 vector, e.g., c('TRA', 'TRB').",
+         call. = FALSE)
+}
+
+
 #' Check whether input requires getIR extraction
 #'
 #' Returns TRUE for Seurat, SingleCellExperiment, or scRepertoire

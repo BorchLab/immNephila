@@ -79,9 +79,16 @@ build_reference_graph <- function(cohort_data,
 
   # Extract and standardise input from diverse sources
   if (.needs_extraction(cohort_data)) {
-    cohort_data <- .extract_input(
-      cohort_data, chains = chains, group.by = group.by
-    )
+    if (paired_ref) {
+      paired_chains <- .resolve_paired_chains(chains)
+      cohort_data <- .extract_paired_input(
+        cohort_data, chains = paired_chains, group.by = group.by
+      )
+    } else {
+      cohort_data <- .extract_input(
+        cohort_data, chains = chains, group.by = group.by
+      )
+    }
   } else if (is.data.frame(cohort_data)) {
     cohort_data <- .standardize_colnames(as.data.frame(cohort_data))
   }
