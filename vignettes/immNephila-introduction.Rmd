@@ -235,18 +235,38 @@ tf <- transport_features(lt)
 tf
 ```
 
+## Filtering and Export
+
+```{r filter}
+g_filt <- filter_network(g_weighted, 
+                         min_degree = 2)
+cat("Filtered:", igraph::vcount(g_filt), "nodes,",
+    igraph::ecount(g_filt), "edges\n")
+```
+
+```{r export, eval=FALSE}
+export_graphml(g_weighted, "my_network.graphml")
+export_edge_list(g_weighted, "my_edges.csv")
+```
+
 ## Paired-Chain Networks
 
 immNephila supports paired-chain (alpha+beta) TCR networks where each edge
 is independently resolved as alpha-driven or beta-driven. This captures the
 full heterodimer biology rather than reducing to a single chain.
 
+```{r paired-data}
+data(nephila_paired_example)
+head(nephila_paired_example)
+table(nephila_paired_example$sample_id)
+```
+
 ### Building a Paired-Chain Network
 
-```{r paired-build, eval=FALSE}
-# Input data needs alpha and beta columns:
-# cdr3_aa_alpha, v_gene_alpha, cdr3_aa_beta, v_gene_beta
-g_paired <- build_network(paired_data,
+```{r paired-build}
+sub_paired <- nephila_paired_example[nephila_paired_example$sample_id == "patient_01_pre", ]
+
+g_paired <- build_network(sub_paired,
                           chain_mode = "paired",
                           edge_rule = "union",
                           threshold = c(alpha = 0.15, beta = 0.15),
@@ -271,15 +291,35 @@ Each edge carries `dominant_chain` (`"alpha"` or `"beta"`) indicating which
 chain drove the connection, plus chain-specific distances (`distance_alpha`,
 `distance_beta`).
 
+```{r paired-edges}
+# Which chain drove each edge?
+table(igraph::edge_attr(g_paired, "dominant_chain"))
+```
+
+### Intersection vs Union Edge Rules
+
+The `edge_rule` parameter controls how per-chain edges are combined:
+
+```{r paired-intersection}
+g_intersect <- build_network(sub_paired,
+                             chain_mode = "paired",
+                             edge_rule = "intersection",
+                             threshold = c(alpha = 0.15, beta = 0.15),
+                             filter_v = FALSE)
+cat("Union edges:", igraph::ecount(g_paired), "\n")
+cat("Intersection edges:", igraph::ecount(g_intersect), "\n")
+```
+
 ### Chain-Partition Consistency
 
 Do alpha-only and beta-only edges define similar community structure?
 `chain_partition_consistency()` builds subgraphs from each chain's edges,
 runs Leiden clustering independently, and compares via adjusted Rand index.
 
-```{r chain-consistency, eval=FALSE}
-cpc <- chain_partition_consistency(g_paired, resolution = 1.0)
-cat("ARI between alpha and beta communities:", cpc$ari, "\n")
+```{r chain-consistency}
+cpc <- chain_partition_consistency(g_paired, 
+                                   resolution = 1.0)
+cat("ARI between alpha and beta communities:", cpc, "\n")
 ```
 
 ### Beta-Backbone Reference Graphs
@@ -294,14 +334,18 @@ $$w = \text{sim}_\beta \times (1 + \lambda \times \text{sim}_\alpha)$$
 The default `lambda = 0.2` reflects the ~4 bits of synergistic information
 in paired alpha chains relative to ~19 bits in CDR3-beta (Henderson et al.).
 
-```{r ref-graph-paired, eval=FALSE}
-rg_paired <- build_reference_graph(cohort_data,
+```{r ref-graph-paired}
+rg_paired <- build_reference_graph(nephila_paired_example,
+                                   seq_col = "cdr3_aa_beta",
+                                   v_col = "v_gene_beta",
                                    seq_col_alpha = "cdr3_aa_alpha",
                                    v_col_alpha = "v_gene_alpha",
                                    threshold = 0.15,
                                    threshold_alpha = 0.1,
                                    lambda = 0.2,
-                                   filter_v = FALSE)
+                                   filter_v = FALSE,
+                                   verbose = FALSE)
+rg_paired
 ```
 
 ### Paired-Chain PAGA Features
@@ -315,36 +359,40 @@ automatically computes additional per-community features:
 - **`cross_chain_communities`**: Number of communities with 30-70% alpha
   fraction (biologically interesting mixed-signal regions)
 
-```{r paired-paga, eval=FALSE}
+```{r paired-paga}
 mr_paired <- multires_paga_features(g_paired,
                                     resolutions = c(0.5, 1.0),
+                                    objective = "modularity",
                                     threshold = 0.5)
+mr_paired
 ```
 
-### Paired-Chain Transport Features
+### Paired-Chain Transport Pipeline
 
 Transport features from paired-chain reference graphs include
 `alpha_transport_fraction` and `beta_transport_fraction`, quantifying
 how much of the repertoire shift flows along alpha- vs beta-driven edges.
 
-```{r paired-transport, eval=FALSE}
+```{r paired-transport}
+# Compute transport cost matrix on paired reference
+dm_paired <- compute_graph_distances(rg_paired, sparse = FALSE)
+
+# Map paired samples onto reference (use beta CDR3 for matching)
+pre_p <- nephila_paired_example[nephila_paired_example$sample_id == "patient_01_pre", ]
+post_p <- nephila_paired_example[nephila_paired_example$sample_id == "patient_01_post", ]
+
+d_pre_p <- map_repertoire_distribution(pre_p, rg_paired,
+                                       seq_col = "cdr3_aa_beta")
+d_post_p <- map_repertoire_distribution(post_p, rg_paired,
+                                        seq_col = "cdr3_aa_beta")
+
+# Longitudinal transport decomposition
+lt_paired <- longitudinal_transport(d_pre_p, d_post_p, dm_paired,
+                                    method = "sinkhorn", epsilon = 0.1)
+
+# Transport features include chain-specific fractions
 tf_paired <- transport_features(lt_paired)
-cat("Alpha transport fraction:", tf_paired$alpha_transport_fraction, "\n")
-cat("Beta transport fraction:", tf_paired$beta_transport_fraction, "\n")
-```
-
-## Filtering and Export
-
-```{r filter}
-g_filt <- filter_network(g_weighted, 
-                         min_degree = 2)
-cat("Filtered:", igraph::vcount(g_filt), "nodes,",
-    igraph::ecount(g_filt), "edges\n")
-```
-
-```{r export, eval=FALSE}
-export_graphml(g_weighted, "my_network.graphml")
-export_edge_list(g_weighted, "my_edges.csv")
+tf_paired
 ```
 
 ## Session Info

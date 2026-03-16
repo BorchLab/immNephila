@@ -55,8 +55,11 @@ plot_network(g, color_by = "v_gene")
 ### Paired-Chain Network
 
 ```r
+data(nephila_paired_example)
+
 # Build a paired-chain network using both alpha and beta CDR3 sequences
-g_paired <- build_network(paired_data,
+sub_paired <- nephila_paired_example[nephila_paired_example$sample_id == "patient_01_pre", ]
+g_paired <- build_network(sub_paired,
                           chain_mode = "paired",
                           edge_rule = "union",
                           threshold = c(alpha = 0.15, beta = 0.15),
@@ -73,13 +76,15 @@ chain_partition_consistency(g_paired)
 
 ```r
 # Cross-patient reference with beta backbone + alpha modulation
-rg <- build_reference_graph(cohort_data,
-                            seq_col_alpha = "cdr3_aa_alpha",
-                            v_col_alpha = "v_gene_alpha",
-                            threshold = 0.15,
-                            threshold_alpha = 0.1,
-                            lambda = 0.2,
-                            filter_v = FALSE)
+rg_paired <- build_reference_graph(nephila_paired_example,
+                                   seq_col = "cdr3_aa_beta",
+                                   v_col = "v_gene_beta",
+                                   seq_col_alpha = "cdr3_aa_alpha",
+                                   v_col_alpha = "v_gene_alpha",
+                                   threshold = 0.15,
+                                   threshold_alpha = 0.1,
+                                   lambda = 0.2,
+                                   filter_v = FALSE)
 ```
 
 ### Optimal Transport Pipeline
