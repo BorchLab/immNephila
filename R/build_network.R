@@ -844,23 +844,20 @@ build_edge_list <- function(sequences,
     NULL
   }
 
-  # Expand: create all unique alpha chains with mapping back to clonotype
-  expanded_seqs <- character(0)
-  expanded_v <- character(0)
-  expanded_idx <- integer(0)
-  expanded_chain <- integer(0)
-
-  for (i in seq_len(n)) {
-    parts <- alpha_parts[[i]]
-    for (k in seq_along(parts)) {
-      expanded_seqs <- c(expanded_seqs, parts[k])
-      expanded_idx <- c(expanded_idx, i)
-      expanded_chain <- c(expanded_chain, k)
-      if (!is.null(v_parts)) {
-        vp <- v_parts[[i]]
-        expanded_v <- c(expanded_v, if (k <= length(vp)) vp[k] else vp[1])
-      }
-    }
+  # Expand: create all unique alpha chains with mapping back to clonotype.
+  # Vectorized over the already-split list (no per-element vector growth).
+  lens <- lengths(alpha_parts)
+  expanded_seqs <- unlist(alpha_parts, use.names = FALSE)
+  expanded_idx <- rep.int(seq_len(n), lens)
+  expanded_chain <- sequence(lens)
+  expanded_v <- if (!is.null(v_parts)) {
+    # Recycle the first V gene when a clonotype lists fewer V genes than chains.
+    unlist(Map(function(parts, vp) {
+      k <- seq_along(parts)
+      ifelse(k <= length(vp), vp[pmin(k, length(vp))], vp[1])
+    }, alpha_parts, v_parts), use.names = FALSE)
+  } else {
+    character(0)
   }
 
   # Compute edge list on expanded sequences

@@ -153,13 +153,18 @@ community_epitope <- function(graph,
   n_total <- length(cdr3)
   comm_ids <- sort(unique(membership))
 
+  # Reference-wide quantities are invariant across communities: compute once.
+  n_epitope_in_ref <- table(ref$epitope)
+  ref_dt <- data.table::as.data.table(ref)
+  data.table::setkeyv(ref_dt, "cdr3_aa")
+
   results <- lapply(comm_ids, function(cid) {
     idx <- which(membership == cid)
     comm_seqs <- cdr3[idx]
     comm_size <- length(comm_seqs)
 
-    # Find matches in reference
-    matched <- ref[ref$cdr3_aa %in% comm_seqs, ]
+    # Find matches in reference via a keyed join (hash) rather than a linear scan
+    matched <- ref_dt[list(unique(comm_seqs)), nomatch = NULL]
     n_annotated <- length(unique(matched$cdr3_aa))
 
     if (n_annotated < min_overlap) {
@@ -177,8 +182,6 @@ community_epitope <- function(graph,
 
     # Enrichment test per epitope
     epitope_counts <- table(matched$epitope)
-    n_ref <- nrow(ref)
-    n_epitope_in_ref <- table(ref$epitope)
 
     pvals <- vapply(names(epitope_counts), function(ep) {
       k <- epitope_counts[[ep]]       # matches in community
