@@ -205,7 +205,11 @@ build_paga_graph <- function(graph,
 
       if (!is.null(v_gene)) {
         vg_tab <- table(v_gene[idx])
-        vertex_df$dominant_v_gene[i] <- names(which.max(vg_tab))
+        # table() drops NA by default, so a community whose vertices all have
+        # NA/empty v_gene yields an empty table and which.max() returns
+        # integer(0); guard so the assignment gets NA rather than character(0).
+        dom <- names(which.max(vg_tab))
+        vertex_df$dominant_v_gene[i] <- if (length(dom)) dom else NA_character_
       }
       if (!is.null(count)) {
         vertex_df$mean_count[i] <- mean(count[idx], na.rm = TRUE)
