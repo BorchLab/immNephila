@@ -152,6 +152,27 @@ test_that("build_paga_graph errors on wrong membership length", {
                "membership length must equal")
 })
 
+test_that("build_paga_graph handles community with all NA/empty v_gene", {
+  # Regression: a community whose vertices all have NA/empty v_gene makes
+  # table() return an empty table, so which.max() -> integer(0) and the
+  # dominant_v_gene assignment used to throw "replacement has length zero".
+  # (Real trigger: Huuhtanen2023 patient 12, a near-all-singleton TCR graph
+  #  with a couple of NA-v_gene clonotypes.)
+  g <- igraph::make_graph(~ 1 - 2, 3 - 4)  # two disjoint edges -> 2 comms
+  g <- igraph::set_vertex_attr(g, "v_gene",
+                               value = c("TRBV1", "TRBV1", NA, NA))
+  membership <- c(1, 1, 2, 2)
+
+  pg <- expect_no_error(
+    build_paga_graph(g, membership, threshold = 0.0)
+  )
+
+  dom <- igraph::vertex_attr(pg, "dominant_v_gene")
+  # Community 1 resolves to its dominant gene; community 2 (all NA) -> NA.
+  expect_equal(dom[1], "TRBV1")
+  expect_true(is.na(dom[2]))
+})
+
 # --------------------------------------------------------------------------
 # multires_paga_features()
 # --------------------------------------------------------------------------
