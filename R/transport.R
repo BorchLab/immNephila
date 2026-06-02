@@ -543,7 +543,8 @@ repertoire_wasserstein <- function(dist_a,
     }
   } else {
     # Sinkhorn algorithm
-    result <- .sinkhorn(dist_a, dist_b, cost_mat, epsilon, max_iter)
+    result <- .sinkhorn(dist_a, dist_b, cost_mat, epsilon, max_iter,
+                        return_plan = return_plan)
     distance <- result$distance
     plan <- if (return_plan) result$plan else NULL
   }
@@ -555,30 +556,39 @@ repertoire_wasserstein <- function(dist_a,
 
 
 #' Sinkhorn algorithm for entropy-regularized OT
+#'
+#' `K` and `KC` (the kernel `exp(-C/epsilon)` and its Hadamard product with the
+#' cost matrix `K * C`) may be supplied precomputed. This lets callers that run
+#' many Sinkhorn solves against the same cost matrix (e.g. [cohort_ot_matrix()])
+#' build the kernel once instead of per pair. When `return_plan = FALSE` the full
+#' n x n transport plan is never materialized; the distance is recovered directly
+#' as `u' (K o C) v`, which equals `sum_ij u_i K_ij v_j C_ij`.
 #' @noRd
-.sinkhorn <- function(a, b, C, epsilon, max_iter) {
+.sinkhorn <- function(a, b, C, epsilon, max_iter,
+                      K = NULL, KC = NULL, return_plan = FALSE) {
   n <- length(a)
-  K <- exp(-C / epsilon)
-
-  # Replace zeros/NaN/Inf in K with small values
-  K[!is.finite(K)] <- 1e-300
-  K[K == 0] <- 1e-300
+  if (is.null(K)) {
+    K <- exp(-C / epsilon)
+    # Replace zeros/NaN/Inf in K with small values
+    K[!is.finite(K)] <- 1e-300
+    K[K == 0] <- 1e-300
+  }
+  if (is.null(KC) && !return_plan) KC <- K * C
 
   # Handle zeros in distributions
   a[a == 0] <- 1e-20
   b[b == 0] <- 1e-20
 
   u <- rep(1 / n, n)
+  v <- rep(1, n)
 
   for (iter in seq_len(max_iter)) {
     u_prev <- u
-    Ktu <- as.numeric(t(K) %*% u)
-    Ktu[Ktu == 0] <- 1e-300
+    Ktu <- pmax(as.numeric(crossprod(K, u)), 1e-300)
     v <- b / Ktu
     v[!is.finite(v)] <- 1e-20
 
-    Kv <- as.numeric(K %*% v)
-    Kv[Kv == 0] <- 1e-300
+    Kv <- pmax(as.numeric(K %*% v), 1e-300)
     u <- a / Kv
     u[!is.finite(u)] <- 1e-20
 
@@ -586,16 +596,21 @@ repertoire_wasserstein <- function(dist_a,
     if (is.finite(diff_val) && diff_val < 1e-9) break
   }
 
-  plan <- diag(as.numeric(u)) %*% K %*% diag(as.numeric(v))
-  plan[!is.finite(plan)] <- 0
-  distance <- sum(plan * C)
-
-  list(distance = distance, plan = plan)
+  if (return_plan) {
+    # plan == diag(u) %*% K %*% diag(v), built as an outer-scaled Hadamard product
+    plan <- (u * K) * rep(v, each = n)
+    plan[!is.finite(plan)] <- 0
+    distance <- sum(plan * C)
+    list(distance = distance, plan = plan)
+  } else {
+    distance <- as.numeric(crossprod(u, KC %*% v))
+    list(distance = distance, plan = NULL)
+  }
 }
 
 #' @noRd
 .sinkhorn_plan <- function(a, b, C, epsilon, max_iter) {
-  .sinkhorn(a, b, C, epsilon, max_iter)$plan
+  .sinkhorn(a, b, C, epsilon, max_iter, return_plan = TRUE)$plan
 }
 
 
@@ -637,6 +652,21 @@ cohort_ot_matrix <- function(distributions,
   mat <- matrix(0, nrow = n, ncol = n)
   rownames(mat) <- colnames(mat) <- nms
 
+  # Build the cost matrix and, for Sinkhorn, the kernel once instead of per pair.
+  cost_mat <- as.matrix(cost_matrix)
+  d_len <- vapply(distributions, length, integer(1))
+  if (any(d_len != nrow(cost_mat))) {
+    stop("Each distribution length must match the cost matrix dimension.",
+         call. = FALSE)
+  }
+  K <- KC <- NULL
+  if (method == "sinkhorn") {
+    K <- exp(-cost_mat / epsilon)
+    K[!is.finite(K)] <- 1e-300
+    K[K == 0] <- 1e-300
+    KC <- K * cost_mat
+  }
+
   pairs <- list()
   for (i in seq_len(n - 1)) {
     for (j in (i + 1):n) {
@@ -647,11 +677,16 @@ cohort_ot_matrix <- function(distributions,
   compute_pair <- function(pair) {
     i <- pair[1]
     j <- pair[2]
-    res <- repertoire_wasserstein(
-      distributions[[i]], distributions[[j]],
-      cost_matrix, method = method, epsilon = epsilon
-    )
-    res$distance
+    if (method == "sinkhorn") {
+      .sinkhorn(distributions[[i]], distributions[[j]], cost_mat,
+                epsilon = epsilon, max_iter = 1000,
+                K = K, KC = KC, return_plan = FALSE)$distance
+    } else {
+      repertoire_wasserstein(
+        distributions[[i]], distributions[[j]],
+        cost_mat, method = method, epsilon = epsilon
+      )$distance
+    }
   }
 
   if (parallel && requireNamespace("parallel", quietly = TRUE)) {
@@ -727,22 +762,12 @@ longitudinal_transport <- function(pre_dist,
     # Persistent: diagonal (mass that stays in place)
     persistent <- sum(diag(plan))
 
-    # Classify off-diagonal flows
-    n <- nrow(plan)
-    short_range <- 0
-    long_range <- 0
-
-    for (i in seq_len(n)) {
-      for (j in seq_len(n)) {
-        if (i != j && plan[i, j] > 0) {
-          if (cost_mat[i, j] <= short_range_threshold) {
-            short_range <- short_range + plan[i, j]
-          } else {
-            long_range <- long_range + plan[i, j]
-          }
-        }
-      }
-    }
+    # Classify off-diagonal flows (only nonzero entries; skip the zeros)
+    nz <- which(plan > 0 & row(plan) != col(plan), arr.ind = TRUE)
+    flows <- plan[nz]
+    costs <- cost_mat[nz]
+    short_range <- sum(flows[costs <= short_range_threshold])
+    long_range <- sum(flows[costs > short_range_threshold])
 
     total_moved <- short_range + long_range
     result$persistent <- persistent
