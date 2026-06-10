@@ -27,6 +27,32 @@
 * I/O functions: `export_graphml()`, `export_edge_list()`, `read_network()`.
 * Utility functions: `filter_network()`, `merge_networks()`.
 
+## Depth / batch-effect robustness
+
+* `repertoire_wasserstein()`, `cohort_ot_matrix()`, and
+  `longitudinal_transport()` gain a `debias` argument that returns the
+  entropic **Sinkhorn divergence**
+  `S = OT_eps(a,b) - 0.5 OT_eps(a,a) - 0.5 OT_eps(b,b)` instead of the raw
+  regularized cost. This removes the entropic bias (raw Sinkhorn gives
+  `OT_eps(a,a) != 0`, with the bias growing with marginal entropy and thus
+  correlating with repertoire depth). `cohort_ot_matrix()` computes each
+  sample's self-term once, so debiasing costs `n` extra solves, not `n^2`.
+* `rarefy_counts()` subsamples an integer count vector to a common depth via a
+  multivariate hypergeometric draw, the standard control for sequencing-depth
+  batch effects.
+* `map_repertoire_distribution()` gains `rarefy_to` / `rarefy_reps` / `seed`
+  to rarefy mapped clonotype counts to a common depth (averaged over draws)
+  before building the distribution, and `hill_q` to reweight abundances via
+  `p_i^q` (q=1 frequencies, q>1 suppresses the depth-inflated singleton tail,
+  q=0 presence/absence).
+* `depth_sensitivity()` rarefies a repertoire across a depth ladder and
+  measures the OT distance back to its full-depth distribution, returning a
+  tidy data.frame (with a fitted `slope`) that quantifies how much of a
+  distance is a depth artefact rather than biology.
+* `plot_depth_sensitivity()` plots the `depth_sensitivity()` rarefaction
+  curve (per-draw points plus the per-depth mean), with the fitted slope as a
+  subtitle.
+
 ## Performance
 
 * `cohort_ot_matrix()` builds the Sinkhorn kernel `exp(-C / epsilon)` once and

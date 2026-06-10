@@ -235,6 +235,81 @@ tf <- transport_features(lt)
 tf
 ```
 
+### Depth Robustness and Batch Effects
+
+Normalizing each repertoire to the probability simplex removes the trivial
+library-size effect, but it does **not** remove depth-driven distortions.
+Deeper sequencing detects more rare and singleton clones, so a deep sample
+spreads transport mass over a longer tail than a shallow one, inflating the
+distance even between biologically identical repertoires.
+
+Use `depth_sensitivity()` to see how much of a distance is a depth artefact.
+It rarefies one sample across a ladder of depths and measures the optimal
+transport distance back to its own full-depth distribution. Because both come
+from the same sample, any non-zero distance is pure depth effect.
+
+```{r depth-sensitivity}
+sub <- nephila_example[nephila_example$sample_id == "patient_03_pre", ]
+ds <- depth_sensitivity(sub,
+                        rg,
+                        dm,
+                        reps = 5,
+                        count_col = "count",
+                        epsilon = 0.1,
+                        seed = 1)
+# Mean distance-to-full at each subsampled depth
+tapply(ds$distance, ds$depth, mean)
+attr(ds, "slope")  # < 0 means the distance is still converging with depth
+```
+
+A steep curve means depth is a confounder. The direct control is to rarefy
+every sample to a common depth before mapping, averaging over several draws to
+reduce subsampling noise.
+
+```{r rarefy}
+depths <- tapply(nephila_example$count,
+                 nephila_example$sample_id,
+                 sum)
+target <- min(depths)
+
+d_pre_r <- map_repertoire_distribution(pre,
+                                       rg,
+                                       count_col = "count",
+                                       rarefy_to = target,
+                                       rarefy_reps = 20,
+                                       seed = 1)
+```
+
+The `hill_q` argument is a softer alternative. It reweights abundances as
+\(\tilde p_i \propto p_i^{q}\): `q = 2` emphasizes abundant clones and
+suppresses the depth-inflated singleton tail, while `q = 0` collapses to
+presence/absence (the most depth-sensitive choice).
+
+```{r hill}
+d_pre_q2 <- map_repertoire_distribution(pre,
+                                        rg,
+                                        count_col = "count",
+                                        hill_q = 2)
+```
+
+Finally, the raw Sinkhorn cost carries an entropic bias that grows with
+marginal entropy (hence depth) and is non-zero even for `d(a, a)`. Set
+`debias = TRUE` to return the unbiased Sinkhorn divergence
+\(S = \mathrm{OT}_\varepsilon(a,b) - \tfrac12\mathrm{OT}_\varepsilon(a,a) -
+\tfrac12\mathrm{OT}_\varepsilon(b,b)\). The correction is small when `epsilon`
+is far below the cost scale and grows as regularization increases.
+
+```{r debias}
+ot_raw <- cohort_ot_matrix(list(pre = d_pre, post = d_post),
+                           dm,
+                           epsilon = 0.1,
+                           debias = FALSE)
+ot_deb <- cohort_ot_matrix(list(pre = d_pre, post = d_post),
+                           dm,
+                           epsilon = 0.1,
+                           debias = TRUE)
+```
+
 ## Filtering and Export
 
 ```{r filter}

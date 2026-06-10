@@ -10,6 +10,7 @@ longitudinal_transport(
   cost_matrix,
   method = c("sinkhorn", "exact"),
   epsilon = 0.01,
+  debias = FALSE,
   decompose = TRUE,
   short_range_threshold = NULL
 )
@@ -22,6 +23,11 @@ longitudinal_transport(
 \item{method}{OT method.}
 
 \item{epsilon}{Sinkhorn regularization.}
+
+\item{debias}{If TRUE (Sinkhorn only), report the debiased Sinkhorn
+divergence as \code{total_cost} (see \code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}). The plan
+and its persistent/short/long-range decomposition are taken from the
+pre-post coupling and are unaffected.}
 
 \item{decompose}{If TRUE, decompose transport into components.}
 

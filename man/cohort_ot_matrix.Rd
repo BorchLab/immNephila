@@ -9,6 +9,7 @@ cohort_ot_matrix(
   cost_matrix,
   method = c("sinkhorn", "exact"),
   epsilon = 0.01,
+  debias = FALSE,
   parallel = FALSE,
   n_cores = 2
 )
@@ -21,6 +22,12 @@ cohort_ot_matrix(
 \item{method}{\code{"sinkhorn"} or \code{"exact"}.}
 
 \item{epsilon}{Entropic regularization.}
+
+\item{debias}{If TRUE (Sinkhorn only), return Sinkhorn divergences (see
+\code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}). The self-transport terms
+\eqn{\mathrm{OT}_\varepsilon(a_i, a_i)} are computed once per sample and
+reused across all pairs, so debiasing costs \code{n} extra solves rather than
+\code{n^2}.}
 
 \item{parallel}{Use parallel computation?}
 

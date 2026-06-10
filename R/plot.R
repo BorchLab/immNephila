@@ -369,3 +369,57 @@ plot_transport <- function(transport_result,
   if (!is.null(title)) p <- p + ggplot2::ggtitle(title)
   p
 }
+
+
+#' Plot a depth-sensitivity rarefaction curve
+#'
+#' Visualize the output of [depth_sensitivity()]: the optimal-transport
+#' distance between a subsampled repertoire and its own full-depth
+#' distribution, as a function of subsampling depth. Each point is one
+#' rarefaction draw; the line traces the per-depth mean. A flat curve near
+#' zero indicates depth-robust distances; a steep, slowly-converging curve
+#' means depth is a confounder and rarefaction is warranted.
+#'
+#' @param ds A `data.frame` from [depth_sensitivity()] with columns `depth`,
+#'   `rep`, and `distance`. If a `slope` attribute is present it is shown as a
+#'   subtitle.
+#' @param title Optional plot title.
+#'
+#' @return A ggplot object.
+#' @export
+#'
+#' @examples
+#' data(nephila_example)
+#' rg <- build_reference_graph(nephila_example, threshold = 0.15,
+#'                             filter_v = FALSE, verbose = FALSE)
+#' cm <- compute_graph_distances(rg, sparse = FALSE)
+#' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+#' ds <- depth_sensitivity(sub, rg, cm, reps = 3, count_col = "count",
+#'                         epsilon = 0.1, seed = 1)
+#' plot_depth_sensitivity(ds)
+plot_depth_sensitivity <- function(ds, title = NULL) {
+  if (!is.data.frame(ds)) {
+    stop("`ds` must be a data.frame from depth_sensitivity().", call. = FALSE)
+  }
+  required <- c("depth", "rep", "distance")
+  if (!all(required %in% names(ds))) {
+    stop("`ds` must have columns: depth, rep, distance.", call. = FALSE)
+  }
+
+  p <- ggplot2::ggplot(ds, ggplot2::aes(x = .data$depth, y = .data$distance)) +
+    ggplot2::geom_point(alpha = 0.4, color = "steelblue") +
+    ggplot2::stat_summary(fun = mean, geom = "line",
+                          color = "firebrick", linewidth = 1) +
+    ggplot2::stat_summary(fun = mean, geom = "point",
+                          color = "firebrick", size = 2) +
+    ggplot2::labs(x = "Subsampled depth",
+                  y = "OT distance to full-depth repertoire") +
+    ggplot2::theme_minimal()
+
+  slope <- attr(ds, "slope")
+  if (!is.null(slope) && is.finite(slope)) {
+    p <- p + ggplot2::labs(subtitle = sprintf("slope = %.2e per read", slope))
+  }
+  if (!is.null(title)) p <- p + ggplot2::ggtitle(title)
+  p
+}

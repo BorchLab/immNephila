@@ -369,6 +369,23 @@ compute_graph_distances <- function(ref_graph,
 #' @param v_col Column name for V genes.
 #' @param count_col Optional column for counts.
 #' @param membership If provided, aggregate to community level.
+#' @param rarefy_to Optional integer. If supplied, subsample the mapped
+#'   clonotype counts to this common depth before building the distribution,
+#'   controlling for sequencing-depth batch effects (see [rarefy_counts()]).
+#'   Counts are taken over reference-matched sequences, so set this at or
+#'   below the smallest matched depth across the cohort.
+#' @param rarefy_reps Number of rarefaction draws to average over when
+#'   `rarefy_to` is set (default 1). Averaging several draws reduces the
+#'   Monte-Carlo noise of a single subsample.
+#' @param seed Optional integer seed for reproducible rarefaction. The global
+#'   RNG stream is saved and restored.
+#' @param hill_q Hill-number order controlling abundance weighting via
+#'   \eqn{\tilde p_i \propto p_i^{q}} over the matched (non-zero) clones.
+#'   `q = 1` (default) leaves relative frequencies unchanged; `q > 1`
+#'   (e.g. 2) emphasizes abundant clones and suppresses the depth-inflated
+#'   singleton tail; `q = 0` collapses to presence/absence (equal weight on
+#'   every matched clone, the most depth-sensitive choice). Any `hill_q`
+#'   other than 1 returns a normalized distribution.
 #' @param normalize If TRUE, normalize to sum to 1.
 #'
 #' @return Named numeric vector — a probability distribution over graph
@@ -389,6 +406,10 @@ map_repertoire_distribution <- function(patient_data,
                                         v_col = "v_gene",
                                         count_col = NULL,
                                         membership = NULL,
+                                        rarefy_to = NULL,
+                                        rarefy_reps = 1,
+                                        seed = NULL,
+                                        hill_q = 1,
                                         normalize = TRUE) {
   if (!igraph::is_igraph(ref_graph)) {
     stop("`ref_graph` must be an igraph object.", call. = FALSE)
@@ -447,6 +468,26 @@ map_repertoire_distribution <- function(patient_data,
     dist_vec[match_idx[i]] <- dist_vec[match_idx[i]] + patient_counts[i]
   }
 
+  # Rarefy mapped counts to a common depth (depth-batch control)
+  if (!is.null(rarefy_to)) {
+    if (!is.null(seed)) {
+      if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+        old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+        on.exit(assign(".Random.seed", old_seed, envir = .GlobalEnv),
+                add = TRUE)
+      } else {
+        on.exit(rm(list = ".Random.seed", envir = .GlobalEnv), add = TRUE)
+      }
+      set.seed(seed)
+    }
+    acc <- numeric(length(dist_vec))
+    for (r in seq_len(rarefy_reps)) {
+      acc <- acc + rarefy_counts(dist_vec, depth = rarefy_to, seed = NULL)
+    }
+    dist_vec <- acc / rarefy_reps
+    names(dist_vec) <- ref_seqs
+  }
+
   # Aggregate to community level if membership provided
   if (!is.null(membership)) {
     comm_ids <- sort(unique(membership))
@@ -459,7 +500,15 @@ map_repertoire_distribution <- function(patient_data,
     dist_vec <- comm_dist
   }
 
-  if (normalize) {
+  # Hill-number abundance reweighting: tilde p_i propto p_i^q over matched
+  # clones. Scale-invariant, so it both reweights and normalizes.
+  if (hill_q != 1) {
+    w <- ifelse(dist_vec > 0, dist_vec^hill_q, 0)
+    total_w <- sum(w)
+    if (total_w > 0) {
+      dist_vec <- w / total_w
+    }
+  } else if (normalize) {
     total <- sum(dist_vec)
     if (total > 0) dist_vec <- dist_vec / total
   }
@@ -477,6 +526,16 @@ map_repertoire_distribution <- function(patient_data,
 #' @param epsilon Entropic regularization for Sinkhorn.
 #' @param max_iter Maximum Sinkhorn iterations.
 #' @param return_plan If TRUE, return optimal coupling matrix.
+#' @param debias If TRUE (Sinkhorn only), return the entropic
+#'   \emph{Sinkhorn divergence}
+#'   \eqn{S = \mathrm{OT}_\varepsilon(a, b) -
+#'   \tfrac{1}{2}\mathrm{OT}_\varepsilon(a, a) -
+#'   \tfrac{1}{2}\mathrm{OT}_\varepsilon(b, b)} instead of the raw entropic
+#'   cost. This removes the entropic bias (raw Sinkhorn gives
+#'   \eqn{\mathrm{OT}_\varepsilon(a, a) \neq 0}, with the bias growing with
+#'   marginal entropy and therefore correlating with repertoire depth).
+#'   The divergence satisfies \eqn{S(a, a) = 0} and \eqn{S \geq 0}. Ignored
+#'   for `method = "exact"` (already unbiased).
 #'
 #' @return A list with `distance` and optionally `plan`.
 #' @export
@@ -498,7 +557,8 @@ repertoire_wasserstein <- function(dist_a,
                                    method = c("sinkhorn", "exact"),
                                    epsilon = 0.01,
                                    max_iter = 1000,
-                                   return_plan = FALSE) {
+                                   return_plan = FALSE,
+                                   debias = FALSE) {
   method <- match.arg(method)
 
   if (length(dist_a) != length(dist_b)) {
@@ -547,6 +607,13 @@ repertoire_wasserstein <- function(dist_a,
                         return_plan = return_plan)
     distance <- result$distance
     plan <- if (return_plan) result$plan else NULL
+
+    if (debias) {
+      # Sinkhorn divergence: subtract the self-transport bias terms.
+      saa <- .sinkhorn(dist_a, dist_a, cost_mat, epsilon, max_iter)$distance
+      sbb <- .sinkhorn(dist_b, dist_b, cost_mat, epsilon, max_iter)$distance
+      distance <- max(0, distance - 0.5 * saa - 0.5 * sbb)
+    }
   }
 
   out <- list(distance = distance)
@@ -620,6 +687,11 @@ repertoire_wasserstein <- function(dist_a,
 #' @param cost_matrix Shared cost matrix.
 #' @param method `"sinkhorn"` or `"exact"`.
 #' @param epsilon Entropic regularization.
+#' @param debias If TRUE (Sinkhorn only), return Sinkhorn divergences (see
+#'   [repertoire_wasserstein()]). The self-transport terms
+#'   \eqn{\mathrm{OT}_\varepsilon(a_i, a_i)} are computed once per sample and
+#'   reused across all pairs, so debiasing costs `n` extra solves rather than
+#'   `n^2`.
 #' @param parallel Use parallel computation?
 #' @param n_cores Number of cores.
 #'
@@ -642,6 +714,7 @@ cohort_ot_matrix <- function(distributions,
                              cost_matrix,
                              method = c("sinkhorn", "exact"),
                              epsilon = 0.01,
+                             debias = FALSE,
                              parallel = FALSE,
                              n_cores = 2) {
   method <- match.arg(method)
@@ -660,11 +733,19 @@ cohort_ot_matrix <- function(distributions,
          call. = FALSE)
   }
   K <- KC <- NULL
+  self_terms <- NULL
   if (method == "sinkhorn") {
     K <- exp(-cost_mat / epsilon)
     K[!is.finite(K)] <- 1e-300
     K[K == 0] <- 1e-300
     KC <- K * cost_mat
+    if (debias) {
+      # OT_eps(a_i, a_i) computed once per sample, reused across all pairs.
+      self_terms <- vapply(distributions, function(d) {
+        .sinkhorn(d, d, cost_mat, epsilon = epsilon, max_iter = 1000,
+                  K = K, KC = KC, return_plan = FALSE)$distance
+      }, numeric(1))
+    }
   }
 
   pairs <- list()
@@ -678,9 +759,13 @@ cohort_ot_matrix <- function(distributions,
     i <- pair[1]
     j <- pair[2]
     if (method == "sinkhorn") {
-      .sinkhorn(distributions[[i]], distributions[[j]], cost_mat,
-                epsilon = epsilon, max_iter = 1000,
-                K = K, KC = KC, return_plan = FALSE)$distance
+      d_ij <- .sinkhorn(distributions[[i]], distributions[[j]], cost_mat,
+                        epsilon = epsilon, max_iter = 1000,
+                        K = K, KC = KC, return_plan = FALSE)$distance
+      if (debias) {
+        d_ij <- max(0, d_ij - 0.5 * self_terms[i] - 0.5 * self_terms[j])
+      }
+      d_ij
     } else {
       repertoire_wasserstein(
         distributions[[i]], distributions[[j]],
@@ -715,6 +800,10 @@ cohort_ot_matrix <- function(distributions,
 #' @param cost_matrix Transport cost matrix.
 #' @param method OT method.
 #' @param epsilon Sinkhorn regularization.
+#' @param debias If TRUE (Sinkhorn only), report the debiased Sinkhorn
+#'   divergence as `total_cost` (see [repertoire_wasserstein()]). The plan
+#'   and its persistent/short/long-range decomposition are taken from the
+#'   pre-post coupling and are unaffected.
 #' @param decompose If TRUE, decompose transport into components.
 #' @param short_range_threshold Graph distance cutoff. If NULL, defaults
 #'   to median pairwise distance.
@@ -738,13 +827,14 @@ longitudinal_transport <- function(pre_dist,
                                    cost_matrix,
                                    method = c("sinkhorn", "exact"),
                                    epsilon = 0.01,
+                                   debias = FALSE,
                                    decompose = TRUE,
                                    short_range_threshold = NULL) {
   method <- match.arg(method)
 
   res <- repertoire_wasserstein(pre_dist, post_dist, cost_matrix,
                                  method = method, epsilon = epsilon,
-                                 return_plan = TRUE)
+                                 return_plan = TRUE, debias = debias)
 
   result <- list(
     total_cost = res$distance,

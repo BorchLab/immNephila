@@ -11,7 +11,8 @@ repertoire_wasserstein(
   method = c("sinkhorn", "exact"),
   epsilon = 0.01,
   max_iter = 1000,
-  return_plan = FALSE
+  return_plan = FALSE,
+  debias = FALSE
 )
 }
 \arguments{
@@ -27,6 +28,17 @@ repertoire_wasserstein(
 \item{max_iter}{Maximum Sinkhorn iterations.}
 
 \item{return_plan}{If TRUE, return optimal coupling matrix.}
+
+\item{debias}{If TRUE (Sinkhorn only), return the entropic
+\emph{Sinkhorn divergence}
+\eqn{S = \mathrm{OT}_\varepsilon(a, b) -
+  \tfrac{1}{2}\mathrm{OT}_\varepsilon(a, a) -
+  \tfrac{1}{2}\mathrm{OT}_\varepsilon(b, b)} instead of the raw entropic
+cost. This removes the entropic bias (raw Sinkhorn gives
+\eqn{\mathrm{OT}_\varepsilon(a, a) \neq 0}, with the bias growing with
+marginal entropy and therefore correlating with repertoire depth).
+The divergence satisfies \eqn{S(a, a) = 0} and \eqn{S \geq 0}. Ignored
+for \code{method = "exact"} (already unbiased).}
 }
 \value{
 A list with \code{distance} and optionally \code{plan}.

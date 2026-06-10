@@ -12,6 +12,10 @@ map_repertoire_distribution(
   v_col = "v_gene",
   count_col = NULL,
   membership = NULL,
+  rarefy_to = NULL,
+  rarefy_reps = 1,
+  seed = NULL,
+  hill_q = 1,
   normalize = TRUE
 )
 }
@@ -32,6 +36,27 @@ SingleCellExperiment, or combineTCR/combineBCR list.}
 \item{count_col}{Optional column for counts.}
 
 \item{membership}{If provided, aggregate to community level.}
+
+\item{rarefy_to}{Optional integer. If supplied, subsample the mapped
+clonotype counts to this common depth before building the distribution,
+controlling for sequencing-depth batch effects (see \code{\link[=rarefy_counts]{rarefy_counts()}}).
+Counts are taken over reference-matched sequences, so set this at or
+below the smallest matched depth across the cohort.}
+
+\item{rarefy_reps}{Number of rarefaction draws to average over when
+\code{rarefy_to} is set (default 1). Averaging several draws reduces the
+Monte-Carlo noise of a single subsample.}
+
+\item{seed}{Optional integer seed for reproducible rarefaction. The global
+RNG stream is saved and restored.}
+
+\item{hill_q}{Hill-number order controlling abundance weighting via
+\eqn{\tilde p_i \propto p_i^{q}} over the matched (non-zero) clones.
+\code{q = 1} (default) leaves relative frequencies unchanged; \code{q > 1}
+(e.g. 2) emphasizes abundant clones and suppresses the depth-inflated
+singleton tail; \code{q = 0} collapses to presence/absence (equal weight on
+every matched clone, the most depth-sensitive choice). Any \code{hill_q}
+other than 1 returns a normalized distribution.}
 
 \item{normalize}{If TRUE, normalize to sum to 1.}
 }

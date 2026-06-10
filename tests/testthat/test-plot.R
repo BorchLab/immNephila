@@ -110,3 +110,34 @@ test_that("plot_edge_weight_distribution warns on graph with no weights", {
   g <- igraph::make_empty_graph(n = 3, directed = FALSE)
   expect_warning(plot_edge_weight_distribution(g), "No edge weights")
 })
+
+# ---------- plot_depth_sensitivity() -----------------------------------------
+make_ds_df <- function() {
+  df <- data.frame(
+    depth    = rep(c(30, 60, 90), each = 3),
+    rep      = rep(1:3, times = 3),
+    distance = c(3.1, 3.0, 3.2, 2.0, 1.9, 2.1, 1.0, 0.9, 1.1)
+  )
+  attr(df, "slope") <- -0.035
+  attr(df, "full_depth") <- 100
+  df
+}
+
+test_that("plot_depth_sensitivity returns a ggplot object", {
+  p <- plot_depth_sensitivity(make_ds_df())
+  expect_s3_class(p, "gg")
+})
+
+test_that("plot_depth_sensitivity with title", {
+  p <- plot_depth_sensitivity(make_ds_df(), title = "Depth sensitivity")
+  expect_s3_class(p, "gg")
+})
+
+test_that("plot_depth_sensitivity errors on missing columns", {
+  bad <- data.frame(depth = 1:3, value = 1:3)
+  expect_error(plot_depth_sensitivity(bad), "depth.*rep.*distance|columns")
+})
+
+test_that("plot_depth_sensitivity errors on non-data.frame", {
+  expect_error(plot_depth_sensitivity(list(a = 1)), "data.frame")
+})
