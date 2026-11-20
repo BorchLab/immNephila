@@ -1,3 +1,90 @@
+# immNephila 0.99.1
+
+## Scaling to 100,000+ clones
+
+* `paga_connectivity()`, `build_paga_graph()` and `multires_paga_features()`
+  aggregate edges to community pairs with one sparse accumulate. Time and
+  memory are O(m + K), down from an interpreted loop over edges plus three
+  dense K x K matrices. `paga_connectivity()` gains `sparse = TRUE`.
+* `hierarchical_consistency()` (ARI, NMI, VI) works from the non-empty cells
+  of the contingency table: O(n) per pair of partitions.
+* `compute_graph_distances(coarse = TRUE)` is now implemented. It returns a
+  K x K cost between communities (it was validated and ignored before).
+* `compute_graph_distances(sparse = TRUE, max_dist = r)` returns a truncated
+  node-level cost `min(d, r)` that stores only pairs closer than `r`. The
+  pairs come from a new compiled bounded-Dijkstra kernel (Rcpp, OpenMP when
+  available, forked workers otherwise).
+* The Sinkhorn solver runs on that truncated cost without densifying it: the
+  kernel is a sparse matrix plus a constant, so a product costs
+  O(nnz + n). `repertoire_wasserstein()`, `cohort_ot_matrix()`,
+  `longitudinal_transport()`, `transport_features()` and
+  `depth_sensitivity()` accept either cost type.
+* `cohort_ot_matrix()` solves pairs in batches (`batch_size`), one
+  matrix-matrix product per iteration for the whole batch.
+* `class_diversity()` keeps a graph similarity sparse (one sparse
+  matrix-vector product).
+* `summarize_network()`, `compare_networks()` and `public_hubs()` gain
+  `centrality_cutoff`. Above 10,000 nodes betweenness and closeness use paths
+  of at most 2 hops, with a message, and the cutoff is returned.
+* Functions that would allocate a dense n x n matrix stop first with the
+  estimated size and the alternative. `options(immNephila.max_dense_gb = 4)`
+  sets the limit.
+* New benchmark script `data-raw/benchmark_scaling.R`.
+
+## Breaking changes
+
+* `debias = TRUE` is the default in `repertoire_wasserstein()`,
+  `cohort_ot_matrix()` and `longitudinal_transport()`.
+* The Sinkhorn divergence is computed from the entropic objective
+  `<a, f> + <b, g>`, for which `S(a, a) = 0` and `S >= 0` hold. It was
+  computed from the transport cost `<P, C>` and clamped at 0. Debiased values
+  change. `<P, C>` is returned as `transport_cost`.
+* An `epsilon` small enough to underflow `exp(-cost / epsilon)` is an error.
+  It used to cap the cost silently. The default is now `epsilon = NULL`,
+  which picks 5% of the median cost and returns the value used (it was
+  0.01). Sinkhorn stops on marginal error (`tol`), reports `converged`, and
+  warns when it hits `max_iter` (default raised to 5000).
+* `multires_paga_features()` default resolutions are `c(0.05, 0.5)`. The old
+  top level 5.0 gives one community per node under CPM for any graph with
+  similarity weights in (0, 1]. Degenerate levels (K = 1 or K = n) now return
+  `NA` features with a warning.
+* `compute_graph_distances()` returns a dense base matrix by default
+  (`sparse = FALSE`). `sparse = TRUE` used to wrap a fully dense matrix in a
+  `Matrix`; it now returns the truncated cost and needs a finite `max_dist`.
+  Non-positive edge weights are an error.
+* `compute_graph_distances(method = "diffusion")` is an error. It returned
+  shortest paths under that name.
+* `compare_networks(test = "permutation")` and `n_perm` are errors. They were
+  accepted and ignored.
+* `class_diversity(similarity = <igraph>)` uses `Z = I + A` with edge weights
+  as similarities. The old `exp(-w / threshold)` treated similarity weights
+  as distances and gave unconnected clonotypes similarity 1. `threshold` is
+  deprecated. `q = 0` uses the general formula `sum(p / Zp)`.
+* Betweenness and closeness count hops. Edge weights are similarities and
+  were being read as path lengths.
+* The Erdos-Renyi expectation in `paga_connectivity()` uses total weight per
+  possible pair on weighted graphs, so observed and expected share units.
+  The configuration model uses vertex strength.
+
+## New features
+
+* `multires_paga_features(features_only = TRUE)` returns a flat named vector
+  of fixed length: 12 features per resolution (15 for paired graphs) plus ARI
+  and NMI per pair of resolutions. `seed` makes the partitions reproducible.
+* `map_repertoire_distribution()` returns `frac_unmatched`, `mass_unmatched`
+  and `n_matched` as attributes. `unmatched_mass()` reads them.
+* `detect_communities()` and `chain_partition_consistency()` gain `seed`.
+
+## Bug fixes
+
+* `repertoire_wasserstein(method = "exact")` used two uniform point patterns
+  and ignored the input distributions.
+* Removed a discarded `paga_connectivity()` call in
+  `multires_paga_features()` and an unused per-community pass in
+  `build_paga_graph()`. `node_sizes` was never used and is deprecated.
+* The stringdist fallback in `build_edge_list()` refuses blocks above 5,000
+  sequences instead of starting an all-pairs computation.
+
 # immNephila 0.99.0
 
 ## Features

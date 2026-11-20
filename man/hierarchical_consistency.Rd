@@ -23,7 +23,9 @@ of Information).}
 A single numeric (if 2 inputs) or a symmetric matrix.
 }
 \description{
-Compute hierarchical consistency between partitions
+All three metrics are computed from the non-empty cells of the contingency
+table, so the cost is O(n) per pair of partitions whatever the number of
+communities.
 }
 \examples{
 m1 <- c(1, 1, 1, 2, 2, 2)

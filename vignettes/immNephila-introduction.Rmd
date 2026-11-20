@@ -198,8 +198,7 @@ rg
 
 ```{r ot-pipeline}
 # Compute transport cost matrix
-dm <- compute_graph_distances(rg, 
-                              sparse = FALSE)
+dm <- compute_graph_distances(rg)
 
 # Map samples
 pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
@@ -293,11 +292,24 @@ d_pre_q2 <- map_repertoire_distribution(pre,
 ```
 
 Finally, the raw Sinkhorn cost carries an entropic bias that grows with
-marginal entropy (hence depth) and is non-zero even for `d(a, a)`. Set
-`debias = TRUE` to return the unbiased Sinkhorn divergence
+marginal entropy (hence depth) and is non-zero even for `d(a, a)`. The
+transport functions therefore default to `debias = TRUE` and return the
+Sinkhorn divergence
 \(S = \mathrm{OT}_\varepsilon(a,b) - \tfrac12\mathrm{OT}_\varepsilon(a,a) -
-\tfrac12\mathrm{OT}_\varepsilon(b,b)\). The correction is small when `epsilon`
-is far below the cost scale and grows as regularization increases.
+\tfrac12\mathrm{OT}_\varepsilon(b,b)\), where
+\(\mathrm{OT}_\varepsilon = \langle P, C\rangle +
+\varepsilon\,\mathrm{KL}(P \,\|\, a \otimes b)\) is the entropic objective.
+It satisfies \(S(a,a) = 0\). The cost of the coupling,
+\(\langle P, C\rangle\), is always returned alongside as `transport_cost`.
+`debias = FALSE` returns that raw cost as the distance.
+
+Mapping also drops sequences that are not in the reference graph. The dropped
+share differs between samples, so carry it as a covariate.
+
+```{r unmatched}
+unmatched_mass(d_pre)            # share of counts with no reference node
+unmatched_mass(d_pre, "rows")    # share of input rows
+```
 
 ```{r debias}
 ot_raw <- cohort_ot_matrix(list(pre = d_pre, post = d_post),
@@ -308,6 +320,54 @@ ot_deb <- cohort_ot_matrix(list(pre = d_pre, post = d_post),
                            dm,
                            epsilon = 0.1,
                            debias = TRUE)
+```
+
+## Scaling to Large Repertoires
+
+A dense cost matrix needs \(8n^2\) bytes: 80 GB at 100,000 clones. Functions
+that would allocate one stop first and name the alternative
+(`options(immNephila.max_dense_gb = 4)` sets the limit). Two alternatives keep
+memory bounded.
+
+**Community-level transport.** `coarse = TRUE` contracts each community to a
+node. The cost between two communities is the shortest path over the
+contracted graph, a lower bound on the node-level distance.
+
+```{r scale-coarse}
+comm_rg <- detect_communities(rg, resolution = 0.05, seed = 1)
+cm_coarse <- compute_graph_distances(rg,
+                                     coarse = TRUE,
+                                     membership = comm_rg$membership)
+dim(cm_coarse)
+
+c_pre <- map_repertoire_distribution(pre, rg, membership = comm_rg$membership)
+c_post <- map_repertoire_distribution(post, rg, membership = comm_rg$membership)
+repertoire_wasserstein(c_pre, c_post, cm_coarse, epsilon = NULL)$distance
+```
+
+**Node-level transport on a truncated cost.** With a finite `max_dist` = \(r\)
+the cost is \(c_{ij} = \min(d_{ij}, r)\). Every pair farther apart than \(r\)
+costs exactly \(r\), so the Gibbs kernel splits into a sparse part plus a
+constant: \(K = S + \kappa\,\mathbf{1}\mathbf{1}^\top\) with
+\(\kappa = e^{-r/\varepsilon}\). A kernel product then costs
+\(O(\mathrm{nnz}(S) + n)\) and no \(n \times n\) matrix is formed.
+
+```{r scale-sparse}
+tc <- compute_graph_distances(rg, max_dist = 3, sparse = TRUE)
+tc
+
+lt_sparse <- longitudinal_transport(d_pre, d_post, tc, epsilon = NULL)
+lt_sparse
+```
+
+`multires_paga_features(features_only = TRUE)` returns a flat vector whose
+length depends only on the arguments, which makes it a fixed-length feature
+extractor across samples of any size.
+
+```{r scale-features}
+feats <- multires_paga_features(g_weighted, features_only = TRUE, seed = 1)
+length(feats)
+head(feats, 4)
 ```
 
 ## Filtering and Export
@@ -450,7 +510,7 @@ how much of the repertoire shift flows along alpha- vs beta-driven edges.
 
 ```{r paired-transport}
 # Compute transport cost matrix on paired reference
-dm_paired <- compute_graph_distances(rg_paired, sparse = FALSE)
+dm_paired <- compute_graph_distances(rg_paired)
 
 # Map paired samples onto reference (use beta CDR3 for matching)
 pre_p <- nephila_paired_example[nephila_paired_example$sample_id == "patient_01_pre", ]

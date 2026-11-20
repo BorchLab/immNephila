@@ -9,7 +9,8 @@ summarize_network(
   metrics = c("basic", "degree", "clustering", "centrality", "community"),
   community_method = c("leiden", "louvain", "walktrap"),
   resolution = 1,
-  normalize_by_size = TRUE
+  normalize_by_size = TRUE,
+  centrality_cutoff = NULL
 )
 }
 \arguments{
@@ -25,6 +26,18 @@ metrics: \code{"leiden"}, \code{"louvain"}, or \code{"walktrap"}.}
 
 \item{normalize_by_size}{Logical. If TRUE, normalize metrics by
 network size (log(n_nodes) correction).}
+
+\item{centrality_cutoff}{Maximum path length counted by betweenness and
+closeness. Exact betweenness costs O(nm), which is out of reach for
+large graphs. \code{NULL} (default) is exact for graphs of up to
+\code{getOption("immNephila.exact_centrality_nodes", 10000)} nodes and uses a
+cutoff of 2 above that, with a message. The cost grows with the number
+of nodes within the cutoff, so 3 hops can be ten times slower than 2 on
+densely clustered graphs. Pass \code{-1} to force the exact
+calculation or a positive number to set the cutoff. The cutoff used is
+returned as \code{centrality$cutoff} (\code{NA} when exact). Path length counts
+hops. Edge weights are similarities, not lengths, so betweenness and
+closeness ignore them.}
 }
 \value{
 A named list of class \code{"immNephila_summary"} with metric

@@ -1,0 +1,5 @@
+CXX_STD = CXX17
+# OpenMP is used when the toolchain provides it. Without it these expand to
+# nothing and the code builds serial (see the _OPENMP guards in the sources).
+PKG_CXXFLAGS = $(SHLIB_OPENMP_CXXFLAGS)
+PKG_LIBS = $(SHLIB_OPENMP_CXXFLAGS)

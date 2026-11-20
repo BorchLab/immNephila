@@ -993,6 +993,19 @@ build_edge_list <- function(sequences,
       # Fallback to stringdist for edit-distance metrics only
       if (method %in% c("normalized_levenshtein", "levenshtein",
                          "hamming", "damerau")) {
+        # The stringdist fallback builds a dense n x n distance matrix. That
+        # is fine for a small block and hopeless for a large one, so refuse
+        # instead of quietly starting an all-pairs computation.
+        limit <- getOption("immNephila.max_stringdist_block", 5000)
+        if (n > limit) {
+          stop("immApex::buildNetwork() failed on a block of ",
+               format(n, big.mark = ","), " sequences: ", conditionMessage(e),
+               ". The stringdist fallback is all-pairs (",
+               format(signif(8 * n^2 / 2^30, 3)), " GB here) and is only ",
+               "used for blocks of up to ", limit, " sequences. Fix the ",
+               "immApex error, or raise ",
+               "options(immNephila.max_stringdist_block = ).", call. = FALSE)
+        }
         .compute_edges_stringdist(seqs, threshold, method)
       } else {
         stop("immApex::buildNetwork() failed for method '",

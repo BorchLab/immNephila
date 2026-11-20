@@ -231,7 +231,7 @@ plot_edge_weight_distribution <- function(graph,
 #' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 #' g <- build_network(sub, threshold = 0.15, filter_v = FALSE,
 #'                    verbose = FALSE)
-#' comm <- detect_communities(g, resolution = 1.0)
+#' comm <- detect_communities(g, resolution = 0.5)
 #' pg <- build_paga_graph(g, comm$membership)
 #' \donttest{plot_paga_graph(pg)}
 plot_paga_graph <- function(paga_graph,
@@ -308,6 +308,8 @@ plot_paga_graph <- function(paga_graph,
 #' @param min_flow Minimum flow magnitude to display.
 #' @param layout Graph layout algorithm.
 #' @param title Plot title.
+#' @param max_nodes Largest graph to lay out. Above it, part of the largest
+#'   component is drawn, with a warning.
 #'
 #' @return A ggraph object.
 #' @export
@@ -316,12 +318,12 @@ plot_paga_graph <- function(paga_graph,
 #' data(nephila_example)
 #' rg <- build_reference_graph(nephila_example, threshold = 0.15,
 #'                             filter_v = FALSE, verbose = FALSE)
-#' cm <- compute_graph_distances(rg, sparse = FALSE)
+#' cm <- compute_graph_distances(rg)
 #' pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 #' post <- nephila_example[nephila_example$sample_id == "patient_01_post", ]
 #' d_pre <- map_repertoire_distribution(pre, rg)
 #' d_post <- map_repertoire_distribution(post, rg)
-#' lt <- longitudinal_transport(d_pre, d_post, cm)
+#' lt <- longitudinal_transport(d_pre, d_post, cm, epsilon = 0.5)
 #' \donttest{plot_transport(lt, ref_graph = rg)}
 plot_transport <- function(transport_result,
                            ref_graph = NULL,
@@ -330,7 +332,8 @@ plot_transport <- function(transport_result,
                            top_flows = 20,
                            min_flow = NULL,
                            layout = "fr",
-                           title = NULL) {
+                           title = NULL,
+                           max_nodes = 5000) {
   if (!inherits(transport_result, "immNephila_transport")) {
     stop("`transport_result` must be from longitudinal_transport().",
          call. = FALSE)
@@ -342,22 +345,42 @@ plot_transport <- function(transport_result,
     stop("Provide either ref_graph or paga_graph.", call. = FALSE)
   }
 
-  # Extract top flows from the plan
-  rn <- rownames(plan) %||% as.character(seq_len(nrow(plan)))
-  cn <- colnames(plan) %||% as.character(seq_len(ncol(plan)))
-  plan_vec <- as.vector(plan)
-  plan_idx <- arrayInd(order(-plan_vec)[seq_len(min(top_flows,
-                                                     length(plan_vec)))],
-                       .dim = dim(plan))
-  flow_df <- data.frame(
-    from = rn[plan_idx[, 1]],
-    to = cn[plan_idx[, 2]],
-    flow = plan[plan_idx]
-  )
+  # Extract top flows from the plan. A partial sort finds the top k without
+  # ordering all n^2 entries. A sparse plan is searched over its stored
+  # near-pair flows.
+  if (inherits(plan, "immNephila_sparse_plan")) {
+    flow <- plan$near@x
+    k <- min(top_flows, length(flow))
+    top <- utils::head(order(-flow), k)
+    flow_df <- data.frame(from = plan$near_i[top], to = plan$near_j[top],
+                          flow = flow[top])
+  } else {
+    rn <- rownames(plan) %||% as.character(seq_len(nrow(plan)))
+    cn <- colnames(plan) %||% as.character(seq_len(ncol(plan)))
+    k <- min(top_flows, length(plan))
+    cut <- -sort(-as.vector(plan), partial = k)[k]
+    top <- which(plan >= cut, arr.ind = TRUE)
+    top <- top[order(-plan[top]), , drop = FALSE]
+    top <- top[seq_len(min(k, nrow(top))), , drop = FALSE]
+    flow_df <- data.frame(from = rn[top[, 1]], to = cn[top[, 2]],
+                          flow = plan[top])
+  }
   flow_df <- flow_df[flow_df$flow > 0, ]
 
   if (!is.null(min_flow)) {
     flow_df <- flow_df[flow_df$flow >= min_flow, ]
+  }
+
+  # Laying out a very large graph is slow and unreadable: keep the largest
+  # component up to max_nodes, as plot_network() does
+  n_graph <- igraph::vcount(graph)
+  if (n_graph > max_nodes) {
+    warning("Graph has ", n_graph, " nodes (> max_nodes = ", max_nodes,
+            "). Plotting part of the largest component.", call. = FALSE)
+    comp <- igraph::components(graph)
+    keep <- which(comp$membership == which.max(comp$csize))
+    if (length(keep) > max_nodes) keep <- keep[seq_len(max_nodes)]
+    graph <- igraph::induced_subgraph(graph, keep)
   }
 
   # Create a graph with flow edges overlaid
@@ -392,7 +415,7 @@ plot_transport <- function(transport_result,
 #' data(nephila_example)
 #' rg <- build_reference_graph(nephila_example, threshold = 0.15,
 #'                             filter_v = FALSE, verbose = FALSE)
-#' cm <- compute_graph_distances(rg, sparse = FALSE)
+#' cm <- compute_graph_distances(rg)
 #' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 #' ds <- depth_sensitivity(sub, rg, cm, reps = 3, count_col = "count",
 #'                         epsilon = 0.1, seed = 1)

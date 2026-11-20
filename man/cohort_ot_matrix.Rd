@@ -8,47 +8,61 @@ cohort_ot_matrix(
   distributions,
   cost_matrix,
   method = c("sinkhorn", "exact"),
-  epsilon = 0.01,
-  debias = FALSE,
+  epsilon = NULL,
+  max_iter = 5000,
+  debias = TRUE,
   parallel = FALSE,
-  n_cores = 2
+  n_cores = 2,
+  batch_size = 32,
+  tol = 1e-06
 )
 }
 \arguments{
 \item{distributions}{Named list of probability distributions.}
 
-\item{cost_matrix}{Shared cost matrix.}
+\item{cost_matrix}{Shared cost: a dense matrix or a truncated sparse cost
+from \code{\link[=compute_graph_distances]{compute_graph_distances()}}.}
 
 \item{method}{\code{"sinkhorn"} or \code{"exact"}.}
 
-\item{epsilon}{Entropic regularization.}
+\item{epsilon}{Entropic regularization, in cost units. NULL picks 5
+percent of the median cost. See \code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}.}
 
-\item{debias}{If TRUE (Sinkhorn only), return Sinkhorn divergences (see
-\code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}). The self-transport terms
+\item{max_iter}{Maximum Sinkhorn iterations.}
+
+\item{debias}{If TRUE (default, Sinkhorn only), return Sinkhorn divergences
+(see \code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}). The self-transport terms
 \eqn{\mathrm{OT}_\varepsilon(a_i, a_i)} are computed once per sample and
 reused across all pairs, so debiasing costs \code{n} extra solves rather than
 \code{n^2}.}
 
-\item{parallel}{Use parallel computation?}
+\item{parallel}{Use parallel computation over batches (forked workers)?}
 
 \item{n_cores}{Number of cores.}
+
+\item{batch_size}{Number of pairs solved together.}
+
+\item{tol}{Convergence tolerance on the L1 error of the marginals.}
 }
 \value{
-A symmetric distance matrix of class \code{"dist"}.
+A symmetric distance matrix of class \code{"dist"}. The attribute
+\code{n_not_converged} counts batches that hit \code{max_iter}.
 }
 \description{
-Compute pairwise Wasserstein distances across a cohort
+The kernel is built once. Pairs are then solved in batches: the scalings
+of a batch are stored as columns of one matrix, so each Sinkhorn iteration
+is a matrix-matrix product over the whole batch.
 }
 \examples{
 data(nephila_example)
 rg <- build_reference_graph(nephila_example, threshold = 0.15,
                             filter_v = FALSE, verbose = FALSE)
-cm <- compute_graph_distances(rg, sparse = FALSE)
+cm <- compute_graph_distances(rg)
 samples <- c("patient_01_pre", "patient_02_pre")
 dists <- lapply(samples, function(s) {
     sub <- nephila_example[nephila_example$sample_id == s, ]
     map_repertoire_distribution(sub, rg)
 })
 names(dists) <- samples
-ot_mat <- cohort_ot_matrix(dists, cm)
+ot_mat <- cohort_ot_matrix(dists, cm, epsilon = 0.5)
 }

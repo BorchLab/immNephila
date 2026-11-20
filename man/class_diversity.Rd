@@ -8,21 +8,24 @@ class_diversity(
   counts,
   similarity = NULL,
   q = c(0, 1, 2, Inf),
-  threshold = 0.3
+  threshold = NULL
 )
 }
 \arguments{
 \item{counts}{Named numeric vector of clonotype frequencies.}
 
-\item{similarity}{Square similarity matrix (n x n). If NULL, uses
-identity matrix (standard Hill diversity). Can also be an igraph
-object, from which similarity is extracted from edge weights.}
+\item{similarity}{Square similarity matrix (n x n, dense or sparse
+\code{Matrix}) with entries in [0, 1]. If NULL, uses the identity
+(standard Hill diversity). Can also be an igraph object, see
+"Graph similarity".}
 
 \item{q}{Order(s) of diversity. q=0 (richness), q=1 (Shannon), q=2
 (Simpson), q=Inf (Berger-Parker). Can be a vector.}
 
-\item{threshold}{Decay parameter for converting distances to
-similarities.}
+\item{threshold}{Deprecated and ignored. Earlier versions used it to turn
+edge weights into similarities with \code{exp(-w / threshold)}, which treated
+similarity weights as distances and gave unconnected clonotypes maximal
+similarity.}
 }
 \value{
 Named numeric vector of diversity values, one per q value.
@@ -32,6 +35,28 @@ Similarity-sensitive diversity that generalizes Hill numbers by
 incorporating a similarity matrix. When \code{similarity = NULL} (identity),
 reduces to standard Hill diversity.
 }
+\section{Formula}{
+
+With relative abundances \eqn{p} and similarity matrix \eqn{Z}, the
+diversity of order \eqn{q} is
+\deqn{{}^qD^Z = \left(\sum_i p_i (Zp)_i^{q-1}\right)^{1/(1-q)},}
+with the limits \eqn{\exp(-\sum_i p_i \log (Zp)_i)} at \eqn{q = 1} and
+\eqn{1 / \max_i (Zp)_i} at \eqn{q = \infty}. Only the product \eqn{Zp} is
+needed, so a graph similarity is kept sparse and the cost is one sparse
+matrix-vector product, O(n + m).
+}
+
+\section{Graph similarity}{
+
+For an igraph input, \eqn{Z = I + A}: each clonotype is fully similar to
+itself, similar to its neighbours by the edge weight, and has zero
+similarity to clonotypes it shares no edge with. Edge weights from
+\code{\link[=build_network]{build_network()}} are already similarities (\code{1 - distance}) and are used
+as they are. Weights above 1 are clipped to 1 with a warning. Unweighted
+graphs use similarity 1 on every edge. Counts are matched to vertices by
+name when both have names, and by position otherwise.
+}
+
 \examples{
 counts <- c(a = 10, b = 5, c = 3, d = 1)
 class_diversity(counts, q = c(0, 1, 2))

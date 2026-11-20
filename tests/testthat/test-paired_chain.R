@@ -379,7 +379,8 @@ test_that("multires_paga_features omits chain features for single-chain", {
 
   skip_if(igraph::ecount(g) == 0, "No edges")
 
-  mr <- multires_paga_features(g, resolutions = c(0.5))
+  # A 3-node graph collapses to one community here; only the names matter
+  mr <- suppressWarnings(multires_paga_features(g, resolutions = c(0.5)))
   feats <- mr$resolution_0.5$features
 
   # Should NOT have paired-chain features

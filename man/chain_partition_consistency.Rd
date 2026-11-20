@@ -8,7 +8,8 @@ chain_partition_consistency(
   graph,
   method = c("leiden", "louvain"),
   resolution = 1,
-  objective = c("cpm", "modularity")
+  objective = c("cpm", "modularity"),
+  seed = NULL
 )
 }
 \arguments{
@@ -19,6 +20,8 @@ chain_partition_consistency(
 \item{resolution}{Resolution parameter.}
 
 \item{objective}{Leiden objective.}
+
+\item{seed}{Optional integer seed passed to \code{\link[=detect_communities]{detect_communities()}}.}
 }
 \value{
 Scalar ARI value comparing alpha-edge and beta-edge partitions.

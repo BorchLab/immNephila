@@ -61,8 +61,20 @@ other than 1 returns a normalized distribution.}
 \item{normalize}{If TRUE, normalize to sum to 1.}
 }
 \value{
-Named numeric vector — a probability distribution over graph
-nodes (or communities).
+Named numeric vector, a probability distribution over graph
+nodes (or communities). Three attributes record what the mapping
+dropped, because sequences missing from the reference never enter the
+distribution:
+\itemize{
+\item \code{frac_unmatched}: fraction of input rows with no reference node.
+\item \code{mass_unmatched}: fraction of total count on those rows.
+\item \code{n_matched}: number of input rows that mapped.
+}
+
+Read them with \code{\link[=unmatched_mass]{unmatched_mass()}}. The dropped mass differs between
+samples and between cross-validation folds, so treat it as a nuisance
+variable and adjust for it downstream. Attributes do not survive
+subsetting, so extract them before manipulating the vector.
 }
 \description{
 Create a probability distribution over reference graph nodes from

@@ -18,13 +18,14 @@ build_paga_graph(
 
 \item{membership}{Community assignments (integer vector).}
 
-\item{connectivity}{Pre-computed PAGA connectivity matrix. If NULL,
-computed internally.}
+\item{connectivity}{Pre-computed PAGA connectivity matrix (dense, or sparse
+from \code{paga_connectivity(sparse = TRUE)}). If NULL, computed internally.}
 
 \item{threshold}{Minimum connectivity to include an edge. Default 1.0
 (above random expectation).}
 
-\item{node_sizes}{If TRUE, set node sizes proportional to community sizes.}
+\item{node_sizes}{Deprecated and ignored. Community sizes are always stored
+in the \code{size} vertex attribute.}
 
 \item{aggregate_attributes}{If TRUE, aggregate vertex attributes from
 the fine graph.}
@@ -36,10 +37,15 @@ An igraph object (the PAGA graph).
 Construct a graph where each node is a community and edges represent
 inter-community connectivity exceeding a threshold.
 }
+\details{
+With \code{connectivity = NULL} and \code{threshold > 0} the graph is built straight
+from the sparse community-pair aggregate and no K x K matrix is formed.
+A \code{threshold <= 0} keeps every community pair, which is K(K-1)/2 edges.
+}
 \examples{
 data(nephila_example)
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 g <- build_network(sub, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
-comm <- detect_communities(g, resolution = 1.0)
+comm <- detect_communities(g, resolution = 0.5)
 pg <- build_paga_graph(g, comm$membership)
 }

@@ -9,7 +9,8 @@ detect_communities(
   method = c("leiden", "louvain", "walktrap"),
   resolution = 1,
   objective = c("cpm", "modularity"),
-  n_iterations = 10
+  n_iterations = 10,
+  seed = NULL
 )
 }
 \arguments{
@@ -27,6 +28,12 @@ Potts Model) or \code{"modularity"}. CPM has absolute density interpretation
 and is better for cross-patient comparison.}
 
 \item{n_iterations}{Number of Leiden iterations.}
+
+\item{seed}{Optional integer seed for reproducibility. Leiden randomizes node
+ordering, so unseeded runs on the same graph can return different
+partitions. When supplied, the RNG is seeded for this call and the previous
+\code{.Random.seed} is restored on exit, so the caller's stream is left
+untouched. \code{NULL} (default) preserves the previous behaviour.}
 }
 \value{
 A named list of class \code{"immNephila_communities"} with elements:

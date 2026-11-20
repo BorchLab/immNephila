@@ -37,11 +37,32 @@ test_that("compute_graph_distances returns correct distances for path graph", {
   expect_equal(dm, t(dm))
 })
 
-test_that("compute_graph_distances returns sparse Matrix by default", {
+test_that("compute_graph_distances returns a dense base matrix by default", {
   g <- make_path3()
-  dm <- compute_graph_distances(g, sparse = TRUE)
+  dm <- compute_graph_distances(g)
 
-  expect_true(inherits(dm, "Matrix"))
+  expect_true(is.matrix(dm))
+  expect_false(inherits(dm, "Matrix"))
+})
+
+test_that("compute_graph_distances sparse = TRUE needs a finite max_dist", {
+  g <- make_path3()
+  expect_error(compute_graph_distances(g, sparse = TRUE), "finite `max_dist`")
+  tc <- compute_graph_distances(g, max_dist = 1.5, sparse = TRUE)
+  expect_s3_class(tc, "immNephila_truncated_cost")
+  expect_equal(dim(tc), c(3L, 3L))
+})
+
+test_that("compute_graph_distances errors on the unimplemented diffusion method", {
+  g <- make_path3()
+  expect_error(compute_graph_distances(g, method = "diffusion"),
+               "not implemented")
+})
+
+test_that("compute_graph_distances rejects non-positive weights", {
+  g <- make_path3()
+  igraph::E(g)$weight <- c(0.5, 0)
+  expect_error(compute_graph_distances(g), "positive")
 })
 
 test_that("compute_graph_distances respects max_dist", {
@@ -237,6 +258,43 @@ test_that("repertoire_wasserstein return_plan gives coupling matrix", {
   # Row sums should approximate dist_a, column sums should approximate dist_b
   expect_equal(rowSums(result$plan), dist_a, tolerance = 0.05)
   expect_equal(colSums(result$plan), dist_b, tolerance = 0.05)
+})
+
+test_that("repertoire_wasserstein exact uses the actual masses (regression)", {
+  skip_if_not_installed("transport")
+  cost <- path3_cost()
+  # Dirac at node 1 vs node 3 -> exact W = d(1, 3) = 2 (exactly, no reg. slack)
+  r13 <- repertoire_wasserstein(c(1, 0, 0), c(0, 0, 1), cost, method = "exact")
+  expect_equal(r13$distance, 2.0, tolerance = 1e-8)
+  # A different mass configuration MUST give a different distance. The old exact
+  # path passed uniform point patterns and ignored dist_a/dist_b, so it returned
+  # the same value regardless of the inputs.
+  r_half <- repertoire_wasserstein(c(0.5, 0.5, 0), c(0, 0.5, 0.5), cost,
+                                   method = "exact")
+  expect_equal(r_half$distance, 1.0, tolerance = 1e-8)
+  expect_false(isTRUE(all.equal(r13$distance, r_half$distance)))
+})
+
+test_that("repertoire_wasserstein exact is symmetric with zero self-distance", {
+  skip_if_not_installed("transport")
+  cost <- path3_cost()
+  a <- c(0.6, 0.3, 0.1); b <- c(0.1, 0.3, 0.6)
+  expect_equal(repertoire_wasserstein(a, a, cost, method = "exact")$distance,
+               0, tolerance = 1e-8)
+  expect_equal(repertoire_wasserstein(a, b, cost, method = "exact")$distance,
+               repertoire_wasserstein(b, a, cost, method = "exact")$distance,
+               tolerance = 1e-8)
+})
+
+test_that("repertoire_wasserstein exact return_plan gives a valid coupling matrix", {
+  skip_if_not_installed("transport")
+  cost <- path3_cost()
+  a <- c(0.5, 0.3, 0.2); b <- c(0.2, 0.3, 0.5)
+  result <- repertoire_wasserstein(a, b, cost, method = "exact", return_plan = TRUE)
+  expect_true(is.matrix(result$plan))
+  expect_equal(dim(result$plan), c(3L, 3L))
+  expect_equal(rowSums(result$plan), a, tolerance = 1e-8)
+  expect_equal(colSums(result$plan), b, tolerance = 1e-8)
 })
 
 test_that("repertoire_wasserstein errors on different-length distributions", {

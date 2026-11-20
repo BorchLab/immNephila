@@ -13,6 +13,11 @@
 #'   Potts Model) or `"modularity"`. CPM has absolute density interpretation
 #'   and is better for cross-patient comparison.
 #' @param n_iterations Number of Leiden iterations.
+#' @param seed Optional integer seed for reproducibility. Leiden randomizes node
+#'   ordering, so unseeded runs on the same graph can return different
+#'   partitions. When supplied, the RNG is seeded for this call and the previous
+#'   `.Random.seed` is restored on exit, so the caller's stream is left
+#'   untouched. `NULL` (default) preserves the previous behaviour.
 #'
 #' @return A named list of class `"immNephila_communities"` with elements:
 #'   `membership`, `n_communities`, `modularity`, `sizes`, `method`,
@@ -30,12 +35,23 @@ detect_communities <- function(graph,
                                method = c("leiden", "louvain", "walktrap"),
                                resolution = 1.0,
                                objective = c("cpm", "modularity"),
-                               n_iterations = 10) {
+                               n_iterations = 10,
+                               seed = NULL) {
   if (!igraph::is_igraph(graph)) {
     stop("`graph` must be an igraph object.", call. = FALSE)
   }
   method <- match.arg(method)
   objective <- match.arg(objective)
+
+  if (!is.null(seed)) {
+    if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+      old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+      on.exit(assign(".Random.seed", old_seed, envir = .GlobalEnv), add = TRUE)
+    } else {
+      on.exit(rm(list = ".Random.seed", envir = .GlobalEnv), add = TRUE)
+    }
+    set.seed(as.integer(seed))
+  }
 
   if (method == "leiden") {
     obj_fn <- if (objective == "cpm") "CPM" else "modularity"
@@ -72,7 +88,7 @@ detect_communities <- function(graph,
 }
 
 
-#' @export
+#' @exportS3Method print immNephila_communities
 print.immNephila_communities <- function(x, ...) {
   cat("immNephila Communities\n")
   cat(strrep("-", 25), "\n")
@@ -304,14 +320,35 @@ community_epitope <- function(graph,
 #' incorporating a similarity matrix. When `similarity = NULL` (identity),
 #' reduces to standard Hill diversity.
 #'
+#' @section Formula:
+#' With relative abundances \eqn{p} and similarity matrix \eqn{Z}, the
+#' diversity of order \eqn{q} is
+#' \deqn{{}^qD^Z = \left(\sum_i p_i (Zp)_i^{q-1}\right)^{1/(1-q)},}
+#' with the limits \eqn{\exp(-\sum_i p_i \log (Zp)_i)} at \eqn{q = 1} and
+#' \eqn{1 / \max_i (Zp)_i} at \eqn{q = \infty}. Only the product \eqn{Zp} is
+#' needed, so a graph similarity is kept sparse and the cost is one sparse
+#' matrix-vector product, O(n + m).
+#'
+#' @section Graph similarity:
+#' For an igraph input, \eqn{Z = I + A}: each clonotype is fully similar to
+#' itself, similar to its neighbours by the edge weight, and has zero
+#' similarity to clonotypes it shares no edge with. Edge weights from
+#' [build_network()] are already similarities (`1 - distance`) and are used
+#' as they are. Weights above 1 are clipped to 1 with a warning. Unweighted
+#' graphs use similarity 1 on every edge. Counts are matched to vertices by
+#' name when both have names, and by position otherwise.
+#'
 #' @param counts Named numeric vector of clonotype frequencies.
-#' @param similarity Square similarity matrix (n x n). If NULL, uses
-#'   identity matrix (standard Hill diversity). Can also be an igraph
-#'   object, from which similarity is extracted from edge weights.
+#' @param similarity Square similarity matrix (n x n, dense or sparse
+#'   `Matrix`) with entries in \[0, 1\]. If NULL, uses the identity
+#'   (standard Hill diversity). Can also be an igraph object, see
+#'   "Graph similarity".
 #' @param q Order(s) of diversity. q=0 (richness), q=1 (Shannon), q=2
 #'   (Simpson), q=Inf (Berger-Parker). Can be a vector.
-#' @param threshold Decay parameter for converting distances to
-#'   similarities.
+#' @param threshold Deprecated and ignored. Earlier versions used it to turn
+#'   edge weights into similarities with `exp(-w / threshold)`, which treated
+#'   similarity weights as distances and gave unconnected clonotypes maximal
+#'   similarity.
 #'
 #' @return Named numeric vector of diversity values, one per q value.
 #' @export
@@ -322,51 +359,74 @@ community_epitope <- function(graph,
 class_diversity <- function(counts,
                             similarity = NULL,
                             q = c(0, 1, 2, Inf),
-                            threshold = 0.30) {
+                            threshold = NULL) {
   if (any(counts < 0)) {
     stop("Counts must be non-negative.", call. = FALSE)
   }
+  if (!is.null(threshold)) {
+    warning("`threshold` is deprecated and ignored. Graph edge weights are ",
+            "used directly as similarities.", call. = FALSE)
+  }
 
-  counts <- counts[counts > 0]
-  n <- length(counts)
-  p <- counts / sum(counts)
+  n_all <- length(counts)
+  keep <- which(counts > 0)
+  p <- counts[keep] / sum(counts[keep])
+  n <- length(p)
 
-  # Build similarity matrix
+  # (Zp)_i = sum_j Z[i, j] * p[j]. Z is never densified.
   if (is.null(similarity)) {
-    S <- diag(n)
+    Sp <- as.numeric(p)
   } else if (igraph::is_igraph(similarity)) {
-    # Extract from graph edge weights
-    adj <- as.matrix(igraph::as_adjacency_matrix(similarity, attr = "weight"))
-    # Convert distances to similarity: S = exp(-d / threshold)
-    S <- exp(-adj / threshold)
-    diag(S) <- 1
-  } else if (is.matrix(similarity)) {
-    if (nrow(similarity) != n || ncol(similarity) != n) {
-      stop("Similarity matrix dimensions (", nrow(similarity), "x",
-           ncol(similarity), ") must match number of species (", n, ").",
-           call. = FALSE)
+    v_names <- igraph::V(similarity)$name
+    if (!is.null(names(counts)) && !is.null(v_names)) {
+      idx <- match(names(counts)[keep], v_names)
+      if (anyNA(idx)) {
+        stop(sum(is.na(idx)), " name(s) in `counts` are not vertices of the ",
+             "similarity graph.", call. = FALSE)
+      }
+    } else {
+      if (n_all != igraph::vcount(similarity)) {
+        stop("Unnamed `counts` (length ", n_all, ") must have one entry per ",
+             "vertex of the similarity graph (", igraph::vcount(similarity),
+             ").", call. = FALSE)
+      }
+      idx <- keep
     }
-    S <- similarity
+    has_w <- "weight" %in% igraph::edge_attr_names(similarity)
+    A <- igraph::as_adjacency_matrix(similarity,
+                                     attr = if (has_w) "weight" else NULL,
+                                     sparse = TRUE)
+    A <- A[idx, idx, drop = FALSE]
+    if (length(A@x) > 0 && (min(A@x) < 0 || max(A@x) > 1)) {
+      warning("Edge weights outside [0, 1] were clipped before use as ",
+              "similarities.", call. = FALSE)
+      A@x <- pmin(pmax(A@x, 0), 1)
+    }
+    Matrix::diag(A) <- 0
+    Sp <- as.numeric(A %*% p) + as.numeric(p)
+  } else if (is.matrix(similarity) || inherits(similarity, "Matrix")) {
+    d <- dim(similarity)
+    if (d[1] == n_all && d[2] == n_all) {
+      similarity <- similarity[keep, keep, drop = FALSE]
+    } else if (d[1] != n || d[2] != n) {
+      stop("Similarity matrix dimensions (", d[1], "x", d[2],
+           ") must match number of species (", n, ").", call. = FALSE)
+    }
+    Sp <- as.numeric(similarity %*% p)
   } else {
     stop("`similarity` must be NULL, a matrix, or an igraph object.",
          call. = FALSE)
   }
 
-  # Compute (Sp)_i = sum_j S[i,j] * p[j]
-  Sp <- as.numeric(S %*% p)
-
   results <- vapply(q, function(qi) {
-    if (qi == 0) {
-      # q=0: number of species with Sp > 0
-      sum(Sp > 0)
-    } else if (qi == 1) {
-      # q=1: exp(-sum p * log(Sp))  (Shannon-like)
+    if (qi == 1) {
+      # q=1: exp(-sum p * log(Zp))  (Shannon-like)
       exp(-sum(p * log(Sp)))
     } else if (is.infinite(qi)) {
-      # q=Inf: 1 / max(Sp)
+      # q=Inf: 1 / max(Zp)
       1 / max(Sp)
     } else {
-      # General q: (sum p * Sp^(q-1))^(1/(1-q))
+      # General q, including q = 0 where it reduces to sum(p / Zp)
       (sum(p * Sp^(qi - 1)))^(1 / (1 - qi))
     }
   }, numeric(1))

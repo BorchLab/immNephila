@@ -6,10 +6,12 @@
 \usage{
 multires_paga_features(
   graph,
-  resolutions = c(0.05, 0.5, 5),
+  resolutions = c(0.05, 0.5),
   method = c("leiden", "louvain"),
   objective = c("cpm", "modularity"),
-  threshold = 1
+  threshold = 1,
+  features_only = FALSE,
+  seed = NULL
 )
 }
 \arguments{
@@ -22,19 +24,50 @@ multires_paga_features(
 \item{objective}{Optimization objective for Leiden.}
 
 \item{threshold}{PAGA connectivity threshold.}
+
+\item{features_only}{If TRUE, return only the flat feature vector and drop
+memberships and PAGA graphs.}
+
+\item{seed}{Optional integer seed passed to \code{\link[=detect_communities]{detect_communities()}} so the
+partitions are reproducible.}
 }
 \value{
 A named list of class \code{"immNephila_multires"} with one element
 per resolution plus \code{hierarchical_consistency} and
-\code{resolution_stability}.
+\code{resolution_stability}. Each resolution element holds \code{communities},
+\code{paga_graph} (NULL for a degenerate level), \code{features} and \code{degenerate}.
+With \code{features_only = TRUE}, a named numeric vector instead.
 }
 \description{
 Run PAGA at multiple resolutions and extract topological features
 at each level.
 }
+\section{Degenerate partitions}{
+
+A level with one community per node (K = n) or a single community (K = 1)
+carries no information about structure. Its features are set to \code{NA}, no
+PAGA graph is built, and a warning is raised. Under the CPM objective this
+always happens once the resolution reaches the largest edge weight: CPM
+maximises \eqn{Q = \sum_c [e_c - \gamma \binom{n_c}{2}]}, so joining two
+nodes linked by weight \eqn{w} changes \eqn{Q} by \eqn{w - \gamma}, which
+is never positive when \eqn{\gamma \geq \max(w)}. Similarity weights from
+\code{\link[=build_network]{build_network()}} lie in (0, 1], so resolutions of 1 or more are
+degenerate.
+}
+
+\section{Fixed-length output}{
+
+\code{features_only = TRUE} returns one flat named numeric vector. Its length
+depends only on the arguments, never on the graph: 12 features per
+resolution (15 for paired-chain graphs), then one ARI and one NMI value
+per pair of resolutions. Elements are named \verb{res<resolution>_<feature>},
+\verb{ari_<r1>_<r2>} and \verb{nmi_<r1>_<r2>}.
+}
+
 \examples{
 data(nephila_example)
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 g <- build_network(sub, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
 mr <- multires_paga_features(g, resolutions = c(0.05, 0.5))
+feats <- multires_paga_features(g, features_only = TRUE)
 }

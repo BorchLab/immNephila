@@ -281,8 +281,94 @@ test_that("class_diversity accepts igraph as similarity", {
   g <- igraph::make_full_graph(3)
   igraph::E(g)$weight <- 0.5
 
-  div <- class_diversity(counts, similarity = g, q = 1, threshold = 0.30)
+  div <- class_diversity(counts, similarity = g, q = 1)
 
   expect_true(is.numeric(div[["q1"]]))
   expect_true(div[["q1"]] > 0)
+})
+
+# Dense Leinster-Cobbold reference: Z = I + A, all orders from one formula
+dense_lc <- function(p, Z, q) {
+  Zp <- as.numeric(Z %*% p)
+  vapply(q, function(qi) {
+    if (qi == 1) exp(-sum(p * log(Zp)))
+    else if (is.infinite(qi)) 1 / max(Zp)
+    else sum(p * Zp^(qi - 1))^(1 / (1 - qi))
+  }, numeric(1))
+}
+
+test_that("class_diversity on a graph matches the dense formula with Z = I + A", {
+  # Path a - b - c - d plus an isolated node e: most pairs are NOT adjacent
+  g <- igraph::graph_from_data_frame(
+    data.frame(from = c("a", "b", "c"), to = c("b", "c", "d"),
+               weight = c(0.9, 0.5, 0.7)),
+    directed = FALSE, vertices = data.frame(name = c("a", "b", "c", "d", "e"))
+  )
+  counts <- c(a = 40, b = 25, c = 20, d = 10, e = 5)
+  p <- counts / sum(counts)
+  Z <- diag(5)
+  Z[cbind(1:3, 2:4)] <- Z[cbind(2:4, 1:3)] <- c(0.9, 0.5, 0.7)
+  q <- c(0, 0.5, 1, 2, Inf)
+
+  expect_equal(unname(class_diversity(counts, similarity = g, q = q)),
+               dense_lc(p, Z, q))
+  expect_equal(unname(class_diversity(counts, similarity = Z, q = q)),
+               dense_lc(p, Z, q))
+  expect_equal(
+    unname(class_diversity(counts, similarity = Matrix::Matrix(Z, sparse = TRUE),
+                           q = q)),
+    dense_lc(p, Z, q)
+  )
+})
+
+test_that("class_diversity treats non-adjacent clonotypes as dissimilar", {
+  # No edges at all: similarity is the identity, so the result must equal
+  # plain Hill diversity. The old exp(-0 / threshold) = 1 made every pair
+  # maximally similar and collapsed diversity to 1.
+  g <- igraph::make_empty_graph(4, directed = FALSE)
+  igraph::V(g)$name <- c("a", "b", "c", "d")
+  counts <- c(a = 10, b = 10, c = 10, d = 10)
+
+  expect_equal(class_diversity(counts, similarity = g, q = c(0, 1, 2)),
+               class_diversity(counts, similarity = NULL, q = c(0, 1, 2)))
+  expect_equal(class_diversity(counts, similarity = g, q = 1)[["q1"]], 4)
+})
+
+test_that("class_diversity matches counts to graph vertices by name", {
+  g <- igraph::graph_from_data_frame(
+    data.frame(from = "a", to = "b", weight = 0.8),
+    directed = FALSE, vertices = data.frame(name = c("a", "b", "c"))
+  )
+  ordered <- c(a = 30, b = 20, c = 10)
+  shuffled <- ordered[c("c", "a", "b")]
+  expect_equal(class_diversity(ordered, similarity = g, q = 2),
+               class_diversity(shuffled, similarity = g, q = 2))
+
+  # A subset of vertices and a zero count are both fine
+  expect_no_error(class_diversity(c(a = 5, c = 0, b = 5), similarity = g))
+  expect_error(class_diversity(c(a = 5, z = 5), similarity = g),
+               "not vertices")
+  expect_error(class_diversity(c(5, 5), similarity = g), "one entry per vertex")
+})
+
+test_that("class_diversity warns on deprecated threshold and bad weights", {
+  g <- igraph::make_full_graph(3)
+  igraph::E(g)$weight <- 1.4
+  expect_warning(class_diversity(c(1, 1, 1), similarity = g), "clipped")
+  igraph::E(g)$weight <- 0.5
+  expect_warning(class_diversity(c(1, 1, 1), similarity = g, threshold = 0.3),
+                 "deprecated")
+})
+
+test_that("class_diversity never densifies a large graph", {
+  set.seed(21)
+  n <- 20000
+  g <- igraph::sample_gnm(n, 60000)
+  igraph::E(g)$weight <- runif(60000, 0.5, 1)
+  counts <- rpois(n, 3) + 1
+  withr::local_options(immNephila.max_dense_gb = 4)
+  # A dense 20,000 x 20,000 matrix would be 3.2 GB; this runs in milliseconds
+  div <- class_diversity(counts, similarity = g, q = c(0, 1, 2))
+  expect_true(all(is.finite(div)))
+  expect_true(all(div <= n))
 })
