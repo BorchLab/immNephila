@@ -152,14 +152,32 @@ build_reference_graph <- function(cohort_data,
       igraph::E(g)$weight <- 1
     }
 
-    # Add alpha vertex attributes
-    cdr3_beta_in_graph <- igraph::vertex_attr(g, "cdr3_aa")
-    match_idx <- match(cdr3_beta_in_graph, sample_map[[seq_col]])
-    igraph::V(g)$cdr3_aa_alpha <- sample_map[[seq_col_alpha]][match_idx]
-    if (!is.null(v_col_alpha) && v_col_alpha %in% names(sample_map)) {
-      igraph::V(g)$v_gene_alpha <- sample_map[[v_col_alpha]][match_idx]
+    # Add alpha vertex attributes.
+    # sample_map is keyed on the full node (beta CDR3, alpha CDR3, and both
+    # V genes), but build_network() collapsed it onto the beta key, so
+    # several alpha variants can share one beta-backbone vertex. Take the
+    # union of the sample sets over that beta key, and the most abundant
+    # alpha variant as the representative alpha annotation. Matching on beta
+    # CDR3 alone took an arbitrary first row for all three attributes.
+    beta_key_cols <- c(seq_col, if (filter_v) v_col else NULL)
+    sm <- data.table::copy(data.table::as.data.table(sample_map))
+    data.table::setorderv(sm, "total_count", order = -1L)
+    alpha_cols <- intersect(c(seq_col_alpha, v_col_alpha), names(sm))
+    beta_map <- sm[, c(
+      list(samples = list(unique(unlist(samples, use.names = FALSE)))),
+      lapply(.SD, function(x) x[[1L]])
+    ), by = beta_key_cols, .SDcols = alpha_cols]
+
+    match_idx <- .match_reference_key(
+      g, beta_map,
+      seq_col = seq_col,
+      v_col   = if (filter_v) v_col else NULL
+    )
+    igraph::V(g)$cdr3_aa_alpha <- beta_map[[seq_col_alpha]][match_idx]
+    if (!is.null(v_col_alpha) && v_col_alpha %in% names(beta_map)) {
+      igraph::V(g)$v_gene_alpha <- beta_map[[v_col_alpha]][match_idx]
     }
-    igraph::V(g)$samples <- sample_map$samples[match_idx]
+    igraph::V(g)$samples <- beta_map$samples[match_idx]
 
     # Store reference graph attributes
     g <- igraph::set_graph_attr(g, "lambda", lambda)
@@ -195,14 +213,58 @@ build_reference_graph <- function(cohort_data,
       verbose = verbose
     )
 
-    # Add samples attribute
-    cdr3_in_graph <- igraph::vertex_attr(g, "cdr3_aa")
-    cdr3_in_map <- sample_map[[seq_col]]
-    match_idx <- match(cdr3_in_graph, cdr3_in_map)
+    # Add samples attribute.
+    # sample_map is keyed on (seq_col, v_col) when filter_v = TRUE, and the
+    # graph carries one vertex per (cdr3_aa, v_gene). Matching on cdr3_aa
+    # alone broadcast the first V-variant's sample set across every
+    # V-variant of a multi-V CDR3, so match on the full key.
+    match_idx <- .match_reference_key(
+      g, sample_map,
+      seq_col = seq_col,
+      v_col   = if (filter_v) v_col else NULL
+    )
     igraph::V(g)$samples <- sample_map$samples[match_idx]
   }
 
   g
+}
+
+
+#' Match reference-graph vertices back to their source key
+#'
+#' A reference graph built with `filter_v = TRUE` carries one vertex per
+#' (sequence, V gene) pair, and those pairs sit in disjoint V blocks. Matching
+#' vertices to a keyed table on sequence alone silently broadcasts the first
+#' V-variant's row across every V-variant of a multi-V sequence. This builds
+#' the composite key on both sides and matches on that.
+#'
+#' @param g igraph reference graph.
+#' @param tbl data.frame or data.table holding the key columns.
+#' @param seq_col Sequence column name in `tbl`.
+#' @param v_col V-gene column name in `tbl`, or NULL for a sequence-only key.
+#' @param seq_attr Vertex attribute holding the sequence.
+#' @param v_attr Vertex attribute holding the V gene.
+#' @return Integer vector of row indices into `tbl`, one per vertex.
+#' @keywords internal
+#' @noRd
+.match_reference_key <- function(g, tbl,
+                                 seq_col,
+                                 v_col = NULL,
+                                 seq_attr = "cdr3_aa",
+                                 v_attr = "v_gene") {
+  g_seq <- igraph::vertex_attr(g, seq_attr)
+  if (is.null(g_seq)) g_seq <- igraph::V(g)$name
+  g_v <- if (!is.null(v_col)) igraph::vertex_attr(g, v_attr) else NULL
+
+  if (is.null(v_col) || is.null(g_v) || !v_col %in% names(tbl)) {
+    return(match(g_seq, tbl[[seq_col]]))
+  }
+  # "\r" cannot occur in an amino-acid string or a V-gene name, so it is a
+  # safe separator for a composite key.
+  match(
+    paste(g_seq, g_v, sep = "\r"),
+    paste(tbl[[seq_col]], tbl[[v_col]], sep = "\r")
+  )
 }
 
 
@@ -379,8 +441,25 @@ map_repertoire_distribution <- function(patient_data,
     patient_counts <- rep(1, length(patient_seqs))
   }
 
-  # Map patient sequences to reference
-  match_idx <- match(patient_seqs, ref_seqs)
+  # Map patient clonotypes to reference nodes.
+  # A reference built with filter_v = TRUE carries one vertex per
+  # (cdr3_aa, v_gene) pair, and those pairs sit in disjoint V blocks.
+  # Matching on cdr3_aa alone deposited a clonotype's mass on the first
+  # V-variant node, which is in the wrong block, wrong component and wrong
+  # community, and it counted a (cdr3, V) pair absent from the reference as
+  # matched, understating frac_unmatched. Use the V gene whenever both the
+  # reference and the patient data carry it.
+  ref_v <- igraph::vertex_attr(ref_graph, "v_gene")
+  use_v <- !is.null(v_col) && !is.null(ref_v) &&
+    v_col %in% names(patient_data)
+  if (use_v) {
+    ref_key     <- paste(ref_seqs, ref_v, sep = "\r")
+    patient_key <- paste(patient_seqs, patient_data[[v_col]], sep = "\r")
+  } else {
+    ref_key     <- ref_seqs
+    patient_key <- patient_seqs
+  }
+  match_idx <- match(patient_key, ref_key)
   matched <- !is.na(match_idx)
 
   n_unmatched <- sum(!matched)

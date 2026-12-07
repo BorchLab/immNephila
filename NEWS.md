@@ -1,3 +1,58 @@
+# immNephila 0.99.2
+
+## Bug fixes (correctness, affects published numbers)
+
+Both fixes change results on any reference built with `filter_v = TRUE`, which
+makes the graph a disjoint union of V-gene blocks with one vertex per
+(sequence, V gene) pair. Measured on the pooled Huuhtanen2023 map at threshold
+0.10 (1,813,695 nodes, 1,599,983 distinct CDR3s): 116,122 CDR3s (7.26%) carry
+more than one V gene, spanning 329,834 nodes (18.19%) and 30.73% of count mass.
+
+* `build_reference_graph()` attributed the `samples` vertex attribute by
+  `match()` on the sequence alone, while `sample_map` was keyed on
+  (sequence, V gene). `match()` returns the first hit, so every V-variant of a
+  multi-V sequence inherited the first variant's sample set. 213,712 nodes
+  (11.78%) carried a borrowed sample set, and all 116,122 multi-V sequences had
+  byte-identical `samples` across their V-variants, which is impossible under
+  correct attribution. Any cross-donor recurrence or publicness statistic read
+  from `samples` was wrong. Now matched on the full composite key.
+
+* `build_reference_graph()` paired references (`seq_col_alpha` supplied) keyed
+  `sample_map` on up to four columns (both CDR3s and both V genes) but matched
+  on the beta CDR3 alone, so `cdr3_aa_alpha`, `v_gene_alpha` and `samples` were
+  all taken from an arbitrary first row. `build_network()` collapses the beta
+  backbone onto (beta sequence, beta V gene), so several alpha variants
+  legitimately share one vertex. `samples` is now the union over that beta key,
+  and the alpha annotation is the most abundant variant rather than an
+  arbitrary one, making it deterministic.
+
+* `map_repertoire_distribution()` documented and accepted `v_col` but never
+  used it: the match was `match(patient_seqs, ref_seqs)` on the sequence alone.
+  A clonotype's mass was deposited on the first V-variant node, which sits in a
+  different V block, hence a different component and a different community. It
+  also counted a (sequence, V gene) pair absent from the reference as matched
+  whenever the sequence was present, understating `frac_unmatched` and
+  `mass_unmatched`. Now matched on (sequence, V gene) whenever both the
+  reference and the patient data carry a V gene, and falls back to
+  sequence-only otherwise.
+
+## Known issues
+
+* `map_repertoire_distribution()` still sets `names(dist_vec)` from the
+  reference sequences, which are not unique when `filter_v = TRUE`. Index the
+  result positionally, or pass `membership` to aggregate to communities.
+
+* `.modulate_weights_alpha()` receives `alpha_seqs` positionally from
+  `sample_map`, whose row count exceeds the beta-backbone vertex count whenever
+  several alpha variants share a beta node. Alpha modulation of edge weights is
+  therefore misaligned on such graphs and is not yet fixed.
+
+* `summarize_network()`, `detect_communities()`, `compare_networks()` and
+  `chain_partition_consistency()` still default to `resolution = 1.0`, which is
+  degenerate under CPM with weights in (0, 1] and returns one community per
+  node. Verified: resolution 1.0 on a 351,082-node subgraph returns
+  K = 351,082. Pass an explicit resolution.
+
 # immNephila 0.99.1
 
 ## Scaling to 100,000+ clones
