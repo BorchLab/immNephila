@@ -1,3 +1,367 @@
+# immNephila 0.99.4
+
+## New: diagnostics
+
+Twelve exported functions, each of which pairs a measurement with the thing it
+has to beat. In the immNephila analyses each of them overturned a result that
+looked solid without it, and that is the reason they are in the package rather
+than in an analysis script.
+
+### Sharing
+
+* `recurrence_spectrum()` pairs the observed cross-donor recurrence curve with
+  an exact Poisson-binomial expectation computed within abundance strata, so a
+  sharing number is not confounded by how abundant the clonotypes are or how
+  deeply each donor was sampled.
+
+* `private_fraction()` the leave-one-out complement, per donor, as both a
+  clonotype share and a mass share. These come apart whenever private
+  clonotypes differ in size from shared ones. Note that
+  `map_repertoire_distribution()`'s `frac_unmatched` is identically zero against
+  a reference built from the same donors, so it cannot serve this purpose.
+
+* `matched_background()` the test the spectrum does not provide. Draws a
+  comparison set from the same donors and the same abundance strata, with the
+  draw size capped SYMMETRICALLY at `min(need, avail)` on both sides, and
+  returns `frac_capped` so a thin comparison is visible rather than silent. A
+  shared-pool null does not work on repertoire data; this is what replaces it.
+
+* `min_detectable_enrichment()` the smallest enrichment a comparison could have
+  seen, `-log(1 - power) / (n * r_bg)`, which is 1.609 / (n * r_bg) at 80%
+  power. Report it next to every zero. It is what separates "measured as
+  private" from "too few donors to tell".
+
+* `size_stratum()` the abundance strata the three above share.
+
+### Purity
+
+* `cluster_purity()` in-sample purity, returned together with the cluster-size
+  distribution because it has a floor of roughly 1/m. A random pairing scores
+  0.5103 on the VDJdb benchmark, which beats tcrdist3's published 0.44. The
+  published purity-retention tradeoff is partly that floor moving.
+
+* `purity_loo()` the out-of-sample version, where a node is scored on its
+  neighbours' labels with itself excluded, against a permutation null that holds
+  the graph fixed. The same random pairing scores 0.0207 here and the true
+  labelling scores exactly 1.0. The null is a permutation and not an analytic
+  marginal because the scored set is degree-selected: the analytic version is
+  biased by 27% on real data.
+
+### Controls
+
+* `size_regression()` regresses features on `log10(size + 1)` and returns
+  R-squared, slope, Spearman and residual spread per feature. On the immNephila
+  subsampling ladder 48 of 52 network features are size proxies at median
+  |rho| 0.98.
+
+* `family_null()` a family-wise null for the best feature in a set. Permutes the
+  LABEL and leaves the feature matrix untouched, so the correlation structure
+  between features is preserved exactly and the null is the distribution of the
+  best-of-m statistic. At 33 donors with 9 responders and 53 features the best
+  observed AUROC was 0.699 against a null median of 0.704 and a 95th percentile
+  of 0.819. A best-of AUROC near 0.79 is what chance produces at that n.
+
+* `constant_cost_control()` builds an edgeless graph on the same nodes truncated
+  at the same radius, which IS a constant cost, and runs both through the same
+  solver at the same epsilon. This separates what the graph's geometry
+  contributes from what the entropic regulariser contributes. On Frischholz2026
+  at theta 0.10 the graph and the edgeless control correlate at Pearson 0.9812.
+  The constant arm also self-checks the solver, since the exact answer on a
+  constant cost c is `c * TV`.
+
+* `epsilon_audit()` places the epsilon in use between the two limits debiased
+  Sinkhorn interpolates, `c * TV` as epsilon goes to 0 and `c * ||a-b||^2` as it
+  goes to infinity, and labels the regime. These are different statistics, not
+  one statistic at two scales. The package default sits nearer the MMD limit
+  (Spearman 0.8895) than the transport limit (0.4355).
+
+* `noise_floor()` both resampling constructions with their bias directions.
+  `split_half` loses every singleton from the intersection so it reads too far
+  apart; `independent_draw` can take the same template twice so it reads too
+  close, and that bias grows as the library gets shallower. An observation
+  between the two is not resolvable in either direction.
+
+
+## Breaking changes
+
+Four changes move a returned number or a returned type. Each is listed with
+what moves and why the old behaviour was wrong.
+
+* **`epsilon = NULL` now uses one rule for every cost.** `.as_ot_kernel()` had
+  two: 5% of the median positive cost for a dense matrix, 5% of the truncation
+  radius for an `immNephila_truncated_cost`. Those disagree, so the same
+  repertoires gave a truncated/dense distance ratio of 0.6655 at the default
+  against 1.0000 at a matched epsilon, and the disagreement reordered which
+  samples were nearest (Spearman 0.9231, not 1). Both paths now take 5% of the
+  median of the full cost, computed exactly for a truncated cost without
+  densifying it: every unstored pair sits at exactly the radius, so the median
+  is available in closed form. On a subcritical graph the median *is* the
+  radius, so nothing moves there, which covers most repertoire maps. Transport
+  numbers computed on a truncated cost from a well-connected graph do move.
+  Anything that passed `epsilon` explicitly is unaffected.
+
+* **`detect_communities()` and `chain_partition_consistency()` default to
+  `resolution = NULL`, resolving to 0.05 under CPM and 1.0 under modularity.**
+  The old flat 1.0 was degenerate by construction: CPM joins two nodes linked
+  by weight *w* only when *w > resolution*, and `build_network()` similarity
+  weights lie in (0, 1], so any resolution at or above the largest edge weight
+  returns one community per node. Verified twice on real data: 351,082
+  communities on a 351,082-node subgraph, and 1,813,695 on the 1,813,695-node
+  pooled reference. The default is objective-aware rather than a flat 0.05 so
+  the modularity path stays bit-identical. Community counts from the default
+  move. `summarize_network()` and `compare_networks()` are unaffected, because
+  `.detect_communities_internal()` hardcodes modularity, where 1.0 is standard.
+
+* **`build_edge_list()` returns one schema on every path.** `from` and `to` are
+  always 1-based integer indices into `sequences`, always with `from < to`, and
+  `v_gene` is present exactly when `filter_v = TRUE` and `v_genes` is supplied,
+  including on the empty returns. The ungrouped path previously passed the
+  distance backend's character endpoints through untouched. **This was a
+  correctness bug, not only an inconvenience:** the weight block computes
+  `nchar(sequences[edges$from])`, which on character endpoints is a name lookup
+  into an unnamed vector and returns NA, so
+  `build_edge_list(filter_v = FALSE, weight_mode = "weighted", method =
+  "levenshtein")` returned every weight as NA, the graph carried all-NA edge
+  weights, and `compute_graph_distances()` then failed with the misleading
+  "Edge weights must be positive similarities". The default
+  `normalized_levenshtein` was unaffected.
+
+* **`summarize_network()`'s `clustering_coefficient` is deprecated.** It is an
+  alias of `global_transitivity`; both are
+  `igraph::transitivity(graph, type = "global")`. The value is retained for one
+  release so existing readers do not silently get NA, and will be removed in
+  0.99.5. Read `global_transitivity`.
+
+Also changed, without moving an existing number: `map_repertoire_distribution()`
+names its result by the composite `(sequence, V gene)` key when a V gene is in
+use, because the sequence alone was not unique under `filter_v = TRUE` and
+indexing by it returned the first matching coordinate rather than the right one.
+Sequence-only references keep sequence names. `ref_cdr3` and `ref_v_gene`
+attributes hold the components, and positional indexing is always safe.
+
+## Bug fixes (correctness)
+
+* **V gene vocabularies are now checked, and can be normalised.** There was no
+  V gene normaliser anywhere in the package. The reference map writes
+  `TRBV9-1`; Adaptive immunoSeq archives write `TRBV02-01`. Both
+  `build_network(filter_v = TRUE)` and `map_repertoire_distribution(v_col = )`
+  matched on the raw string, so across two sources they matched nothing and
+  reported it as a result: a cohort against the pooled reference gave 0.0000,
+  against 0.0272 after normalising. A silent zero is indistinguishable from a
+  biological finding. New `normalize_v_gene()` folds toward IMGT by stripping
+  zero-padding, so `TRBV02-01` and `TRBV2-1` agree while `TRBV10-3` is left
+  alone. The five dual-locus IMGT names (`TRAV14/DV4`, `TRAV23/DV6`,
+  `TRAV29/DV5`, `TRAV36/DV7`, `TRAV38-2/DV8`) survive intact, because the
+  slash in a gene's name is distinguished from the slash in an ambiguous call
+  by what follows it. `normalize_v = FALSE` everywhere, so no existing edge set
+  moves, but the vocabulary check runs unconditionally and warns when the two
+  vocabularies barely intersect while they would match after normalisation.
+  New `v_vocabulary_overlap()` reports the raw and normalised Jaccard.
+
+* **A distance matrix passed where a similarity matrix is needed is now
+  refused.** immApex's `nw` and `sw` aligners require a substitution matrix.
+  Passing a distance matrix returned every pair at distance exactly 0, with no
+  warning, which is indistinguishable from a perfectly similar cohort.
+  `build_edge_list()` now checks that each diagonal entry is the largest in its
+  row, which BLOSUM62 and PAM250 satisfy and a distance matrix cannot.
+
+* **`compute_graph_distances()` warns when the cost is nearly constant.** On a
+  V-blocked graph `filter_v = TRUE` makes the graph a disjoint union, so a
+  geodesic is infinite between blocks and every such pair takes the same
+  truncated cost. Measured on the pooled map: 459,972 components, only 2.00% of
+  node pairs sharing one, and a ceiling of 8.21% that no threshold can raise.
+  Transport against such a cost is close to a total-variation statistic rather
+  than an optimal-transport one. The new `same_component_fraction` is attached
+  to the result, `cost_truncation()` reports it alongside the share of pairs at
+  the radius, and the print method shows both.
+
+* **`repertoire_wasserstein()` sets `epsilon` both ways on every path.** It
+  returned epsilon as a list element while `cohort_ot_matrix()` set it as an
+  attribute, so `attr(v, "epsilon")` was NULL and silently recorded NA; the
+  `method = "exact"` path had no epsilon at all. Both are now set on all
+  paths, with `NA_real_` for the exact method.
+
+* **A valid `v_col` or `seq_col` alias is no longer rejected.**
+  `.standardize_colnames()` renamed `v` to `v_gene`, after which
+  `validate_input()` rejected `v_col = "v"` by naming a column the caller did
+  supply. Every alias was affected (`v`, `TRBV`, `v_call`, `v.gene`, `Vgene`,
+  `v.segm`, and the sequence-column equivalents), and only under
+  `filter_v = TRUE`, so it was silent in the common path. The arguments are now
+  canonicalised through the same alias table, which is one shared constant.
+
+* **The achieved marginal error is reported.** `max_iter = 5000` with
+  `tol = 1e-6` is unreachable at the small epsilon that the transport regime
+  needs, so the warning fired on answers that were fine: the error settled near
+  1e-4. `repertoire_wasserstein()` now returns `marginal_error`, and the
+  warning quotes it and says whether an error that size matters. `max_iter`
+  stays at 5000, because raising it would slow every call to buy a tolerance
+  the caller can now see they do not need.
+
+* **Per-call warnings no longer collapse in loops.** `build_network()`'s
+  singleton and edge-count warnings are gated on `verbose` and the facts are
+  always recorded as the graph attributes `n_singletons` and
+  `singleton_fraction`, so a 96-rung subsampling ladder can aggregate instead
+  of emitting "There were 50 or more warnings". `constant_cost_control()` and
+  `epsilon_audit()` likewise aggregate Sinkhorn non-convergence into one
+  warning and an `n_not_converged` column, following `cohort_ot_matrix()`.
+
+* A degenerate partition now warns from one shared message, whichever function
+  produced it, and names the cause: a CPM resolution at or above the largest
+  edge weight. `multires_paga_features()` no longer warns a second time for the
+  same level; its `$degenerate` field carries the consequence.
+
+## New features
+
+* `normalize_v_gene()`, `v_vocabulary_overlap()` and
+  `validate_reference_graph()`. The last reads the `samples_key` provenance
+  stamp and, on a reference built before 0.99.2, falls back to detecting the
+  positive signature of the key-attribution bug: byte-identical `samples` across
+  every V-variant of a multi-V sequence. 11.78% of nodes on the pooled map
+  carried a borrowed donor set.
+
+* `build_reference_graph()` stamps `samples_key`, `v_normalized`,
+  `reference_built_by` and `immNephila_version` on the graph, so a stored `.rds`
+  says how its keys were built.
+
+* `cost_truncation()` returns the truncation diagnostics as data:
+  `radius`, `n_near`, `frac_near`, `frac_at_radius`, `median_cost` and
+  `same_component_fraction`.
+
+* `summarize_network()` adds `largest_block_fraction` and
+  `block_largest_component_fraction`. On a blocked graph the global
+  `largest_component_fraction` is capped by the largest block's share of the
+  nodes, which made a benchmark gate demanding more than 0.5 fail for all 150
+  parameter combinations on structural grounds rather than on anything about
+  the parameters. The first is that ceiling; the second is the connectivity
+  question the global figure cannot answer.
+
+* `build_edge_list(block_by = )` and `build_network(block_by = )` make
+  blocking explicit. Passing a non-V vector as `v_genes` already blocked by
+  that vector, undocumented, and the manuscript's Phase 2 relied on it. A list
+  of vectors runs one pass per element and unions the edge sets, which is how
+  an overlapping grouping is expressed: a band admitting one indel is
+  `list(len %/% 2L, (len + 1L) %/% 2L)`, and `list(len, len - 1L)` is not one,
+  because a constant shift gives the same partition twice. The labelling
+  column and vertex attribute are named `block`. Blocking changes what an edge
+  means, so the documentation states the measured costs: exact length gives a
+  0.2438 component ceiling for 4.7x the comparisons, and a band reaches full
+  recovery only at 64% of the unblocked cost.
+
+* `rarefy_counts(reps = )` returns one draw per column instead of making every
+  caller write the same loop. The draws are not averaged, because averaging
+  belongs after the distance.
+
+* `@examples` on every exported diagnostic.
+
+## Documentation
+
+Four places where the documentation described something the code does not do.
+
+* `coarse = TRUE` changes the transport problem rather than approximating it.
+  It needs community-level distributions, so it is different mass over a
+  different ground space: Spearman 0.5986 against node-level distances, at 27%
+  of their magnitude. `sparse = TRUE` is the option that keeps the sample
+  geometry.
+
+* `longitudinal_transport(decompose = TRUE)` needs a between-sample control.
+  Its short-range component does not separate same-donor from different-donor
+  pairs (Wilcoxon p = 0.1249) and its persistent component tracks plain
+  clonotype overlap at Spearman 0.9382.
+
+* `frac_unmatched` cannot measure privateness. Against a reference built from
+  the same donors it is identically zero. `private_fraction()` is the
+  leave-one-out quantity it is mistaken for.
+
+* `map_repertoire_distribution()` averages occupancy across `rarefy_reps` draws
+  before the distance is taken, which tripled nonzero bins from 42.6 to 129.3
+  and shortened every distance from 6.0738 to 4.6919. Valid as a point
+  estimate, but distances taken at different `rarefy_reps` are not comparable.
+
+Also: `detect_communities()`'s `resolution` guidance no longer recommends
+ranges that are degenerate under CPM, and `size_stratum(0)` returning `NA` is
+documented as deliberate.
+
+## Validation
+
+1020 assertions, no failures and no warnings. New coverage: V gene
+normalisation including every dual-locus name and each ambiguity mode; the
+edge-list schema across the `filter_v` by `v_genes` by `return_distances` cross
+product; the NA-weight regression on all three unnormalised distance methods;
+column-alias acceptance for all six V aliases; distribution-name uniqueness on
+a multi-V reference; the exact truncated median against a densified cost; the
+degeneracy guard at both `K == 1` and `K == n`; and `block_by` against the
+undocumented hack it replaces, with the band's coverage checked pair by pair
+against the unblocked edge set.
+
+The manuscript repo's `R/21_verify_diagnostics.R` is the end-to-end acceptance
+test: 25 checks against the real cohorts, all passing. Every figure it asserts
+is unchanged by this release, including the Frischholz graph at 7,256 nodes and
+1,095 edges, which is what confirms that opt-in V normalisation left every edge
+set alone.
+
+## Known issues
+
+None open.
+
+Two behaviours are documented rather than changed, and are not defects:
+`coarse = TRUE` changes the transport problem rather than approximating it, and
+`map_repertoire_distribution()` averages occupancy before the distance when
+`rarefy_reps > 1`. Both are stated at the point of use.
+
+### For analyses built on 0.99.3 or earlier
+
+Recompute transport numbers taken on a truncated cost from a well-connected
+graph, and community counts that relied on the old default resolution.
+Subcritical graphs and explicit resolutions are unaffected. No edge set moves,
+because V normalisation defaults to off; re-running with `normalize_v = TRUE`
+is a new analysis rather than a correction. A reference graph built before
+0.99.2 should be checked with `validate_reference_graph()`.
+
+
+# immNephila 0.99.3
+
+## Bug fixes (correctness, affects paired-chain graphs)
+
+This closes the `.modulate_weights_alpha()` item listed under Known issues in
+0.99.2. It changes edge weights on any paired reference built with a
+`seq_col_alpha`, and it changes them most on the edges that should have been
+boosted most.
+
+* `build_reference_graph()` passed `sample_map[[seq_col_alpha]]` to
+  `.modulate_weights_alpha()`. `sample_map` holds one row per full node (both
+  CDR3s and both V genes), while `build_network()` collapses the beta backbone
+  onto (beta sequence, beta V gene), so several alpha variants legitimately
+  share one vertex and `sample_map` is longer than the vertex set. The alpha
+  edge list was built by indexing into that longer vector and then looked up
+  against graph vertex indices, so it addressed a different set of things than
+  the graph did. On the package's own `make_paired_cohort()` fixture, 7 unique
+  (beta, alpha) pairs over 5 unique beta CDR3s, the two vertices that share an
+  alpha chain sit at alpha distance exactly 0 and must take the full lambda
+  boost. They returned `sim_alpha = 0` and weight 0.7142857 instead of
+  `sim_alpha = 1` and weight 0.8571429, because the misaligned lookup found no
+  alpha edge and substituted `threshold_alpha`. The modulation was silently
+  dropped on exactly the edges it exists for. The alpha annotation is now
+  derived in vertex order through the same `match()` index used for the rest of
+  the vertex attributes, and is stored on the graph as `V(g)$cdr3_aa_alpha` and
+  `V(g)$v_gene_alpha`.
+
+* `.modulate_weights_alpha()` built its pair key with `pmin()` and `pmax()` on
+  the raw edge endpoints. `build_edge_list()` returns integer endpoints on the
+  `filter_v = TRUE` path and character ones when ungrouped, and `pmin()` on
+  character orders lexicographically, so "10" sorted below "9" and the alpha key
+  stopped matching the integer key built on the beta side. Endpoints are now
+  coerced to integer before the key is built. This bug was reachable only
+  through the ungrouped path, which is why it had not surfaced.
+
+## Validation
+
+* `.modulate_weights_alpha()` now checks `alpha_seqs` and `v_genes_alpha`
+  against `vcount(g)` and errors with the expected and actual lengths. The old
+  behaviour on a length mismatch was to recycle or truncate and return a graph
+  whose weights looked plausible, which is how the bug above survived two
+  releases.
+
+
 # immNephila 0.99.2
 
 ## Bug fixes (correctness, affects published numbers)

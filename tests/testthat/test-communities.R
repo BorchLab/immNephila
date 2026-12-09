@@ -53,12 +53,48 @@ test_that("detect_communities CPM objective works", {
 
 test_that("detect_communities higher resolution produces more communities", {
   g <- igraph::make_graph("Zachary")
-  comm_low <- detect_communities(g, method = "leiden", resolution = 0.01,
-                                  objective = "cpm")
-  comm_high <- detect_communities(g, method = "leiden", resolution = 5.0,
-                                   objective = "cpm")
+  # Both ends of this ladder are degenerate on an unweighted graph, where
+  # every edge weight is taken as 1: 0.01 gives one community and 5.0 gives
+  # one per node. Both now warn, which is the point of the guard.
+  comm_low <- suppressWarnings(
+    detect_communities(g, method = "leiden", resolution = 0.01,
+                       objective = "cpm")
+  )
+  comm_high <- suppressWarnings(
+    detect_communities(g, method = "leiden", resolution = 5.0,
+                       objective = "cpm")
+  )
 
   expect_true(comm_high$n_communities >= comm_low$n_communities)
+})
+
+test_that("a degenerate CPM resolution warns, and the default does not", {
+  # Two cliques joined by one edge: the real answer is 2 communities.
+  g <- igraph::make_full_graph(8) + igraph::make_full_graph(8)
+  g <- igraph::add_edges(g, c(1, 9))
+  igraph::E(g)$weight <- 0.9
+
+  # CPM at or above the largest edge weight gives one community per node
+  expect_warning(
+    comm_bad <- detect_communities(g, resolution = 1.0, seed = 1),
+    "degenerate partition"
+  )
+  expect_equal(comm_bad$n_communities, igraph::vcount(g))
+
+  # The objective-aware default recovers the two cliques, silently
+  expect_silent(comm_ok <- detect_communities(g, seed = 1))
+  expect_equal(comm_ok$n_communities, 2)
+  expect_equal(comm_ok$resolution, 0.05)
+})
+
+test_that("the resolution default depends on the objective", {
+  g <- igraph::make_graph("Zachary")
+  igraph::E(g)$weight <- 0.9
+  expect_equal(detect_communities(g, seed = 1)$resolution, 0.05)
+  expect_equal(
+    detect_communities(g, objective = "modularity", seed = 1)$resolution,
+    1.0
+  )
 })
 
 test_that("detect_communities errors on non-igraph input", {

@@ -10,6 +10,7 @@ build_edge_list(
   j_genes = NULL,
   filter_v = TRUE,
   filter_j = FALSE,
+  block_by = NULL,
   threshold = 0.1,
   method = c("normalized_levenshtein", "levenshtein", "hamming", "damerau", "nw", "sw"),
   normalize = NULL,
@@ -18,7 +19,8 @@ build_edge_list(
   gap_extend = -1,
   weight_mode = c("binary", "weighted"),
   self_loops = FALSE,
-  return_distances = TRUE
+  return_distances = TRUE,
+  normalize_v = FALSE
 )
 }
 \arguments{
@@ -35,6 +37,25 @@ distances within V-gene groups.}
 
 \item{filter_j}{Logical. If TRUE and j_genes provided, only compute
 distances within J-gene groups.}
+
+\item{block_by}{Optional explicit blocking, replacing the V/J key. A vector
+of length \code{length(sequences)} compares only sequences sharing a value. A
+list of such vectors runs one pass per element and unions the edge sets,
+which is how an overlapping grouping is expressed, since one vector cannot
+place a sequence in two blocks. The labelling column is then \code{block}
+rather than \code{v_gene}.
+
+Blocking changes what an edge means, so it is not only a speed knob.
+Blocking on exact CDR3 length with \code{normalized_levenshtein} admits
+substitutions and excludes every insertion and deletion. Measured: exact
+length gives a 0.2438 component ceiling for 4.7x the comparisons, and a
+length band reaches full recovery only at 64\% of the unblocked cost. The
+cheap keys do not buy connectivity.
+
+A band admitting one insertion or deletion is
+\code{list(len \%/\% 2L, (len + 1L) \%/\% 2L)}, which covers every pair whose
+lengths differ by at most 1 and no pair beyond it. Two passes on \code{len} and
+\code{len - 1L} would not: a constant shift gives the same partition twice.}
 
 \item{threshold}{Distance threshold for edge inclusion.}
 
@@ -56,11 +77,23 @@ distances within J-gene groups.}
 
 \item{return_distances}{Logical. Include raw distance column?
 Default TRUE.}
+
+\item{normalize_v}{Pass \code{v_genes} through
+\code{\link{normalize_v_gene}()} before it is used as a blocking key.
+Default FALSE. Set TRUE when the V gene names come from more than one
+annotation pipeline, so that \code{TRBV02-01} and \code{TRBV2-1} block
+together instead of forming two blocks that can never share an edge.}
 }
 \value{
-A data.table with columns: \code{from}, \code{to},
-\code{distance} (if \code{return_distances}), \code{weight}, and
-\code{v_gene} (if \code{filter_v}).
+A data.table with, in order: \code{from} and \code{to}, both
+\strong{integer} 1-based indices into \code{sequences} and always
+\code{from < to}; \code{distance} (if \code{return_distances});
+\code{weight}; and \code{v_gene} only when V blocking actually happened,
+that is when \code{filter_v} is TRUE \emph{and} \code{v_genes} is
+non-NULL. The schema is the same on every return path, including the
+empty ones, and does not depend on which distance backend ran. Before
+0.99.4 the ungrouped path returned character endpoints and no
+\code{v_gene} column.
 }
 \description{
 Lower-level function that computes pairwise distances and returns an

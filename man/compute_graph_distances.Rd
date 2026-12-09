@@ -21,7 +21,9 @@ compute_graph_distances(
 \code{"diffusion"} is an error: earlier versions accepted it and silently
 returned shortest paths.}
 
-\item{coarse}{If TRUE, compute the cost between communities.}
+\item{coarse}{If TRUE, compute the cost between communities. This is a
+different transport problem, not an approximation of the node-level one;
+see the Scaling section.}
 
 \item{membership}{Community assignments (required if \code{coarse = TRUE}).}
 
@@ -55,10 +57,15 @@ A dense cost needs \eqn{8n^2} bytes, which is 80 GB at 100,000 nodes, and
 all-pairs shortest paths to fill it. Two options avoid that.
 \itemize{
 \item \code{coarse = TRUE} contracts each community to one node and returns a K x K
-cost. The length of an edge between two communities is the shortest fine
-edge joining them, so the result ignores travel inside a community and is
-a lower bound on the node-level geodesic. Pair it with
-\code{map_repertoire_distribution(membership = )}.
+cost. \strong{This changes the transport problem; it does not approximate
+it.} The distributions must be community-level too
+(\code{map_repertoire_distribution(membership = )}), so it is different mass
+moving over a different ground space, not the same problem on a cheaper
+cost. The results are not comparable to node-level ones in scale or in
+order: measured against node-level distances on the same cohort, Spearman
+0.5986 at 27\% of the node-level magnitude. Use it when the community is
+the unit of interest. For a cheaper node-level cost, use \code{sparse = TRUE},
+which keeps the sample geometry.
 \item \code{sparse = TRUE} with a finite \code{max_dist} keeps node resolution. The cost
 is \eqn{c_{ij} = \min(d_{ij}, r)} with \eqn{r} = \code{max_dist}, which is
 still a metric. Every pair farther apart than \eqn{r}, including every

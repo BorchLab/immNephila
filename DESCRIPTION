@@ -1,6 +1,6 @@
 Package: immNephila
 Title: Multi-Layer, Multi-Resolution Immune Repertoire Networks
-Version: 0.99.3
+Version: 0.99.4
 Authors@R:
     person("Nick", "Borcherding", email = "ncborch@gmail.com",
            role = c("aut", "cre"))

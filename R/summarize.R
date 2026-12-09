@@ -1,3 +1,53 @@
+#' Size-weighted mean of (largest component in block) / (block size)
+#'
+#' On a graph built with `filter_v = TRUE` every edge is intra-block, so each
+#' component lies inside one block and the global
+#' `largest_component_fraction` is capped by the largest block's share of the
+#' nodes. On the pooled reference that ceiling was 8.21%, which made a
+#' benchmark gate demanding > 0.5 fail for all 150 parameter combinations on
+#' structural grounds rather than on anything about the parameters.
+#'
+#' Needs no `induced_subgraph`: components already refine blocks whenever no
+#' edge crosses one. Returns NA when the graph carries no block attribute or
+#' when some edge does cross a block, because then the quantity is not
+#' defined.
+#'
+#' @param graph An igraph object.
+#' @param comp The result of `igraph::components(graph)`.
+#' @return A number in (0, 1], or NA_real_.
+#' @noRd
+.block_component_fraction <- function(graph, comp) {
+  blk <- igraph::vertex_attr(graph, "block")
+  if (is.null(blk)) blk <- igraph::vertex_attr(graph, "v_gene")
+  if (is.null(blk)) return(NA_real_)
+  n <- igraph::vcount(graph)
+  if (n == 0) return(NA_real_)
+  el <- igraph::as_edgelist(graph, names = FALSE)
+  if (nrow(el) > 0 && !all(blk[el[, 1]] == blk[el[, 2]], na.rm = TRUE)) {
+    return(NA_real_)
+  }
+  dt <- data.table::data.table(comp = comp$membership, blk = as.character(blk))
+  per_comp <- dt[, list(size = .N, blk = blk[1]), by = "comp"]
+  per_blk <- per_comp[, list(biggest = max(size)), by = "blk"]
+  sum(per_blk$biggest) / n
+}
+
+
+#' The largest block's share of the nodes
+#'
+#' The combinatorial ceiling on `largest_component_fraction` for a blocked
+#' graph: no component can be larger than the block it sits in.
+#' @noRd
+.largest_block_fraction <- function(graph) {
+  blk <- igraph::vertex_attr(graph, "block")
+  if (is.null(blk)) blk <- igraph::vertex_attr(graph, "v_gene")
+  if (is.null(blk)) return(NA_real_)
+  n <- igraph::vcount(graph)
+  if (n == 0) return(NA_real_)
+  max(tabulate(as.integer(factor(blk)))) / n
+}
+
+
 #' Summarize network topology
 #'
 #' Compute comprehensive topological summary statistics from an immNephila
@@ -25,6 +75,22 @@
 #'
 #' @return A named list of class `"immNephila_summary"` with metric
 #'   categories as elements.
+#'
+#'   Two fields in `basic` exist for blocked graphs, where
+#'   `filter_v = TRUE` makes the graph a disjoint union of per-V blocks and no
+#'   edge can cross a block. `largest_block_fraction` is the combinatorial
+#'   ceiling on `largest_component_fraction`, because no component can be
+#'   bigger than the block holding it; on the pooled reference that ceiling
+#'   was 8.21%, so a gate demanding more than 0.5 could never be met whatever
+#'   the threshold. `block_largest_component_fraction` is the size-weighted
+#'   mean, over blocks, of each block's largest-component share, which is the
+#'   connectivity question the global figure cannot answer. Both are
+#'   `NA_real_` when the graph carries no block attribute.
+#'
+#'   In `clustering`, `clustering_coefficient` is an alias of
+#'   `global_transitivity`: both are
+#'   `igraph::transitivity(graph, type = "global")`. The alias is deprecated
+#'   and will be removed; read `global_transitivity`.
 #'
 #' @export
 #'
@@ -62,6 +128,9 @@ summarize_network <- function(graph,
       density = igraph::edge_density(graph),
       n_components = comp$no,
       largest_component_fraction = max(comp$csize) / n,
+      largest_block_fraction = .largest_block_fraction(graph),
+      block_largest_component_fraction =
+        .block_component_fraction(graph, comp),
       mean_degree = mean(deg),
       median_degree = median(deg),
       degree_entropy = shannon_entropy(tabulate(deg + 1))
@@ -92,6 +161,9 @@ summarize_network <- function(graph,
       mean_local_transitivity = mean(
         igraph::transitivity(graph, type = "local"), na.rm = TRUE
       ),
+      # An alias of global_transitivity, kept because downstream code reads
+      # it with `%||% NA_real_` and would silently get NA if it vanished.
+      # Scheduled for removal; see the @return note.
       clustering_coefficient = igraph::transitivity(graph, type = "global")
     )
   }

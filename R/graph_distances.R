@@ -1,3 +1,23 @@
+#' Share of node pairs that share a connected component
+#'
+#' `sum(k_c choose 2) / (n choose 2)` over components. This is the ceiling on
+#' how many pairs can have a finite geodesic, and on a V-blocked graph it is
+#' bounded by the largest block's share of the nodes.
+#'
+#' @param n Node count.
+#' @param el Two-column edge matrix of 1-based endpoints.
+#' @return A number in [0, 1]; 1 when there are fewer than two nodes.
+#' @noRd
+.same_component_fraction <- function(n, el) {
+  tot <- n * (n - 1) / 2
+  if (tot <= 0) return(1)
+  g <- igraph::make_empty_graph(n, directed = FALSE)
+  if (nrow(el) > 0) g <- igraph::add_edges(g, as.vector(t(el)))
+  cs <- igraph::components(g)$csize
+  sum(cs * (cs - 1) / 2) / tot
+}
+
+
 #' Compute graph-based distance matrix
 #'
 #' Compute the cost for optimal transport from graph shortest paths. Edge
@@ -8,11 +28,18 @@
 #' A dense cost needs \eqn{8n^2} bytes, which is 80 GB at 100,000 nodes, and
 #' all-pairs shortest paths to fill it. Two options avoid that.
 #'
+# nolint start
 #' * `coarse = TRUE` contracts each community to one node and returns a K x K
-#'   cost. The length of an edge between two communities is the shortest fine
-#'   edge joining them, so the result ignores travel inside a community and is
-#'   a lower bound on the node-level geodesic. Pair it with
-#'   `map_repertoire_distribution(membership = )`.
+#'   cost. \strong{This changes the transport problem; it does not approximate
+#'   it.} The distributions must be community-level too
+#'   (`map_repertoire_distribution(membership = )`), so it is different mass
+#'   moving over a different ground space, not the same problem on a cheaper
+#'   cost. The results are not comparable to node-level ones in scale or in
+#'   order: measured against node-level distances on the same cohort, Spearman
+#'   0.5986 at 27% of the node-level magnitude. Use it when the community is
+#'   the unit of interest. For a cheaper node-level cost, use `sparse = TRUE`,
+#'   which keeps the sample geometry.
+# nolint end
 #' * `sparse = TRUE` with a finite `max_dist` keeps node resolution. The cost
 #'   is \eqn{c_{ij} = \min(d_{ij}, r)} with \eqn{r} = `max_dist`, which is
 #'   still a metric. Every pair farther apart than \eqn{r}, including every
@@ -30,7 +57,9 @@
 #' @param method Distance method. Only `"shortest_path"` is implemented.
 #'   `"diffusion"` is an error: earlier versions accepted it and silently
 #'   returned shortest paths.
-#' @param coarse If TRUE, compute the cost between communities.
+#' @param coarse If TRUE, compute the cost between communities. This is a
+#'   different transport problem, not an approximation of the node-level one;
+#'   see the Scaling section.
 #' @param membership Community assignments (required if `coarse = TRUE`).
 #' @param max_dist Maximum distance; farther pairs set to this value. With
 #'   `max_dist = Inf`, pairs in different components get twice the largest
@@ -124,6 +153,25 @@ compute_graph_distances <- function(ref_graph,
     labels <- as.character(comm_ids)
   }
 
+  # The share of node pairs with a finite geodesic. A cost in which almost
+  # every pair is unreachable is nearly constant, and transport against a
+  # nearly constant cost is a total-variation statistic with an OT label.
+  # filter_v = TRUE makes the graph a disjoint union of V blocks and caps
+  # this fraction at the largest block's share, whatever the threshold.
+  same_comp <- .same_component_fraction(n, el)
+  if (same_comp < 0.5 && nrow(el) > 0) {
+    warning(
+      signif(100 * same_comp, 3), "% of node pairs share a component, so the ",
+      "geodesic is infinite for the rest and they all take the same cost. ",
+      "Transport against this cost is close to a total-variation statistic ",
+      "rather than an optimal-transport one. A V-blocked graph ",
+      "(filter_v = TRUE) is a disjoint union, which caps this fraction ",
+      "regardless of `threshold`. See constant_cost_control() and ",
+      "summarize_network()'s block_largest_component_fraction.",
+      call. = FALSE
+    )
+  }
+
   if (sparse) {
     if (!is.finite(max_dist)) {
       stop("`sparse = TRUE` needs a finite `max_dist`. Pairs farther apart ",
@@ -131,7 +179,8 @@ compute_graph_distances <- function(ref_graph,
            "cost sparse.", call. = FALSE)
     }
     return(.truncated_cost(n, el, len, radius = max_dist, labels = labels,
-                           n_threads = n_threads))
+                           n_threads = n_threads,
+                           same_component_fraction = same_comp))
   }
 
   .check_dense(n, n, what = "The dense cost matrix",
@@ -154,6 +203,7 @@ compute_graph_distances <- function(ref_graph,
     dm[is.infinite(dm)] <- far
   }
   dimnames(dm) <- list(labels, labels)
+  attr(dm, "same_component_fraction") <- same_comp
   dm
 }
 
@@ -164,11 +214,14 @@ compute_graph_distances <- function(ref_graph,
 #' @param el Two-column integer edge list (1-based).
 #' @param len Edge lengths.
 #' @param radius Truncation radius r.
+#' @param same_component_fraction Share of node pairs with a finite geodesic,
+#'   carried through for the diagnostics.
 #' @return Object of class `immNephila_truncated_cost`: a list with `D` (a
 #'   symmetric sparse matrix of the distances below r, diagonal excluded),
-#'   `radius`, `n` and `labels`.
+#'   `radius`, `n`, `labels` and `same_component_fraction`.
 #' @noRd
 .truncated_cost <- function(n, el, len, radius, labels = NULL,
+                            same_component_fraction = NA_real_,
                             n_threads = 1L) {
   # CSR adjacency. Parallel edges are harmless to Dijkstra, so no dedup.
   from <- c(el[, 1], el[, 2])
@@ -216,7 +269,8 @@ compute_graph_distances <- function(ref_graph,
   }
   D <- Matrix::sparseMatrix(i = res$i, j = res$j, x = res$d, dims = c(n, n),
                             symmetric = TRUE)
-  structure(list(D = D, radius = radius, n = n, labels = labels),
+  structure(list(D = D, radius = radius, n = n, labels = labels,
+                 same_component_fraction = same_component_fraction),
             class = "immNephila_truncated_cost")
 }
 
@@ -228,9 +282,14 @@ print.immNephila_truncated_cost <- function(x, ...) {
   cat(strrep("-", 30), "\n")
   cat("Nodes:", format(x$n, big.mark = ","), "\n")
   cat("Radius (cost of every far pair):", x$radius, "\n")
+  tot <- max(x$n * (x$n - 1) / 2, 1)
   cat("Near pairs stored:", format(nnz, big.mark = ","),
-      sprintf("(%.3g%% of all pairs)\n",
-              100 * nnz / max(x$n * (x$n - 1) / 2, 1)))
+      sprintf("(%.3g%% of all pairs)\n", 100 * nnz / tot))
+  cat("Pairs at the radius:", sprintf("%.3g%%\n", 100 * (1 - nnz / tot)))
+  if (!is.na(x$same_component_fraction)) {
+    cat("Pairs sharing a component:",
+        sprintf("%.3g%%\n", 100 * x$same_component_fraction))
+  }
   invisible(x)
 }
 
@@ -245,4 +304,60 @@ as.matrix.immNephila_truncated_cost <- function(x, ...) {
   m[cbind(trip$i, trip$j)] <- trip$x
   diag(m) <- 0
   m
+}
+
+
+#' What a truncated cost actually contains
+#'
+#' A cost in which almost every pair sits at the truncation radius is nearly
+#' constant, and a transport distance computed against a nearly constant cost
+#' is a total-variation statistic wearing an optimal-transport label. On the
+#' pooled reference at threshold 0.10, 97.6% of entries sat at the radius.
+#' [constant_cost_control()] is the paired diagnostic that demonstrates the
+#' consequence: on real data the graph cost and an edgeless control correlate
+#' at Pearson 0.9812.
+#'
+#' `frac_at_radius` is the share of pairs the solver cannot tell apart.
+#' `same_component_fraction` is the share with a finite geodesic, which is the
+#' ceiling on how many pairs could ever have been distinguished;
+#' `filter_v = TRUE` makes the graph a disjoint union of V blocks and caps it
+#' at the largest block's share of the nodes, whatever the threshold.
+#'
+#' @param cost An `immNephila_truncated_cost` from
+#'   [compute_graph_distances()].
+#'
+#' @return A one-row `data.frame` with `n`, `radius`, `n_pairs`, `n_near`,
+#'   `frac_near`, `frac_at_radius`, `median_cost` and
+#'   `same_component_fraction`.
+#'
+#' @seealso [compute_graph_distances()], [constant_cost_control()],
+#'   [epsilon_audit()]
+#'
+#' @examples
+#' g <- igraph::make_ring(10)
+#' igraph::E(g)$weight <- 1
+#' igraph::V(g)$name <- as.character(seq_len(10))
+#' tc <- compute_graph_distances(g, sparse = TRUE, max_dist = 3)
+#' cost_truncation(tc)
+#' @export
+cost_truncation <- function(cost) {
+  if (!inherits(cost, "immNephila_truncated_cost")) {
+    stop("`cost` must be an `immNephila_truncated_cost`, as returned by ",
+         "compute_graph_distances(sparse = TRUE, max_dist = ).",
+         call. = FALSE)
+  }
+  n_pairs <- cost$n * (cost$n - 1) / 2
+  n_near <- length(cost$D@x)
+  frac_near <- if (n_pairs > 0) n_near / n_pairs else 0
+  data.frame(
+    n = cost$n,
+    radius = cost$radius,
+    n_pairs = n_pairs,
+    n_near = n_near,
+    frac_near = frac_near,
+    frac_at_radius = 1 - frac_near,
+    median_cost = .truncated_cost_median(cost),
+    same_component_fraction = cost$same_component_fraction,
+    stringsAsFactors = FALSE
+  )
 }

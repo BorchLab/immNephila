@@ -183,3 +183,59 @@ test_that("build_network accepts data with AIRR-style column names", {
 test_that("build_network errors on unsupported input type", {
     expect_error(build_network(42), "Unsupported input type")
 })
+
+
+# ---------------------------------------------------------------------------
+# 0.99.4: a valid v_col is no longer rejected after standardisation
+# ---------------------------------------------------------------------------
+
+test_that(".canonical_col maps aliases but leaves present names alone", {
+  df <- immNephila:::.standardize_colnames(
+    data.frame(cdr3 = "CASSF", v = "TRBV20-1")
+  )
+  expect_equal(names(df), c("cdr3_aa", "v_gene"))
+  expect_equal(immNephila:::.canonical_col("v", df), "v_gene")
+  expect_equal(immNephila:::.canonical_col("cdr3", df), "cdr3_aa")
+  expect_equal(immNephila:::.canonical_col("v_gene", df), "v_gene")
+  expect_null(immNephila:::.canonical_col(NULL, df))
+
+  # When the data carries both an alias and its canonical name,
+  # .standardize_colnames() deliberately does not rename, so the argument
+  # must be left pointing at the column the caller named.
+  both <- data.frame(v = 1, v_gene = 2)
+  expect_equal(immNephila:::.canonical_col("v", both), "v")
+})
+
+test_that("build_network accepts every V alias under filter_v = TRUE", {
+  df <- data.frame(
+    cdr3 = c("CASSLGQAYF", "CASSLGQAYW", "CASSLGQGYF"),
+    v = "TRBV20-1",
+    count = 1
+  )
+  ref <- build_network(df, seq_col = "cdr3", v_col = "v", filter_v = TRUE,
+                       threshold = 0.2, verbose = FALSE)
+
+  for (vc in c("v", "TRBV", "v_call", "v.gene", "Vgene", "v.segm")) {
+    d <- df
+    names(d)[2] <- vc
+    g <- build_network(d, seq_col = "cdr3", v_col = vc, filter_v = TRUE,
+                       threshold = 0.2, verbose = FALSE)
+    # the alias is cosmetic: the graph must be identical
+    expect_equal(igraph::vcount(g), igraph::vcount(ref), info = vc)
+    expect_equal(igraph::ecount(g), igraph::ecount(ref), info = vc)
+    expect_equal(sort(igraph::E(g)$weight), sort(igraph::E(ref)$weight),
+                 info = vc)
+  }
+})
+
+test_that("build_network accepts sequence-column aliases too", {
+  df <- data.frame(
+    junction_aa = c("CASSLGQAYF", "CASSLGQAYW", "CASSLGQGYF"),
+    v_call = "TRBV20-1",
+    count = 1
+  )
+  g <- build_network(df, seq_col = "junction_aa", v_col = "v_call",
+                     filter_v = TRUE, threshold = 0.2, verbose = FALSE)
+  expect_s3_class(g, "igraph")
+  expect_equal(igraph::vcount(g), 3)
+})

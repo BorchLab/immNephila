@@ -80,7 +80,10 @@ test_that("compute_graph_distances handles disconnected graph", {
   # Two isolated nodes + one edge
   g <- igraph::make_empty_graph(4, directed = FALSE)
   g <- igraph::add_edges(g, c(1, 2))
-  dm <- compute_graph_distances(g, sparse = FALSE)
+  # Only 1 of 6 pairs shares a component, so the low-connectivity warning
+  # is expected here: that is what this fixture is for.
+  expect_warning(dm <- compute_graph_distances(g, sparse = FALSE),
+                 "share a component")
 
   expect_true(is.matrix(dm))
   # Disconnected nodes should have finite distance (replaced by max * 2)

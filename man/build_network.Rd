@@ -15,6 +15,7 @@ build_network(
   count_col = NULL,
   filter_v = TRUE,
   filter_j = FALSE,
+  block_by = NULL,
   weight_mode = c("binary", "weighted"),
   threshold = 0.1,
   method = c("normalized_levenshtein", "levenshtein", "hamming", "damerau", "nw", "sw"),
@@ -27,7 +28,8 @@ build_network(
   chain_mode = c("single", "paired"),
   edge_rule = c("union", "intersection", "both"),
   dual_alpha = c("min_distance", "dominant"),
-  umi_col = NULL
+  umi_col = NULL,
+  normalize_v = FALSE
 )
 }
 \arguments{
@@ -78,6 +80,13 @@ sharing the same V gene. Default TRUE.}
 
 \item{filter_j}{Logical. If TRUE, only compute edges between sequences
 sharing the same J gene. Default FALSE.}
+
+\item{block_by}{Optional explicit blocking, replacing the V/J key. A vector
+with one entry per deduplicated sequence, or a list of such vectors whose
+passes are unioned. See \code{\link[=build_edge_list]{build_edge_list()}}, which documents what blocking
+does to the meaning of an edge. When supplied, the \code{block} vertex
+attribute records it and \code{summarize_network()} reads it for the
+block-aware component fractions.}
 
 \item{weight_mode}{Edge weighting strategy: \code{"binary"} (unweighted,
 presence/absence) or \code{"weighted"} (continuous weights = 1 -
@@ -140,6 +149,15 @@ chains per clonotype, semicolon-delimited). \code{"min_distance"}
 \item{umi_col}{Optional column name for alpha UMI counts when
 \code{dual_alpha = "dominant"}. Expected to contain semicolon-
 delimited values for dual-alpha cells.}
+
+\item{normalize_v}{Pass the V gene column through
+\code{\link{normalize_v_gene}()} before it is used, so that
+\code{TRBV02-01} and \code{TRBV2-1} are one gene. Default FALSE.
+Applied once, to the validated data, so the deduplication key, the
+V blocking key and the \code{v_gene} vertex attribute all agree. Set
+TRUE when the input pools more than one annotation pipeline; leaving it
+FALSE on such input silently splits one gene into two V blocks, between
+which no edge can ever exist.}
 }
 \value{
 An \code{igraph} object. In single-chain mode: vertex attributes

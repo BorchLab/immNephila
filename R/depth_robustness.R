@@ -14,20 +14,47 @@
 #'   subsample more reads than were observed).
 #' @param seed Optional integer seed for reproducibility. When supplied, the
 #'   RNG state is saved and restored so the global stream is left untouched.
+#'   One seed covers every draw when `reps > 1`.
+#' @param reps Number of independent draws. `1` (default) returns a vector,
+#'   as before. Above 1 it returns a matrix with one draw per column.
 #'
-#' @return An integer vector the same length as `counts`, summing to `depth`,
-#'   with each element no greater than the corresponding input count.
+#' @return With `reps = 1`, an integer vector the same length as `counts`,
+#'   summing to `depth`, with each element no greater than the corresponding
+#'   input count. With `reps > 1`, a `length(counts)` by `reps` integer
+#'   matrix whose columns each have those properties.
+#'
+#' @section Averaging draws:
+#' The draws are returned rather than averaged on purpose. Averaging counts
+#' before a distance is taken is not the same estimator as averaging the
+#' distances: the averaged occupancy is denser than any single draw, which
+#' shortens every transport distance, so two arms built with different
+#' numbers of draws are not comparable. `rowMeans()` of this matrix is the
+#' estimator [map_repertoire_distribution()] uses for `rarefy_reps`; averaging
+#' the distances computed from each column separately is usually what is
+#' wanted instead, and is how [depth_sensitivity()] is built.
+#'
+#' @seealso [depth_sensitivity()], [map_repertoire_distribution()]
 #' @export
 #'
 #' @examples
 #' rarefy_counts(c(50, 30, 20, 0, 5), depth = 40, seed = 1)
-rarefy_counts <- function(counts, depth, seed = NULL) {
+#'
+#' # Twenty draws, one per column, to average distances rather than counts
+#' draws <- rarefy_counts(c(50, 30, 20, 0, 5), depth = 40, reps = 20, seed = 1)
+#' dim(draws)
+#' unique(colSums(draws))
+rarefy_counts <- function(counts, depth, seed = NULL, reps = 1L) {
   if (!is.numeric(counts)) {
     stop("`counts` must be numeric.", call. = FALSE)
   }
   if (any(counts < 0, na.rm = TRUE)) {
     stop("`counts` must be non-negative.", call. = FALSE)
   }
+  if (!is.numeric(reps) || length(reps) != 1 || reps < 1) {
+    stop("`reps` must be a single positive integer.", call. = FALSE)
+  }
+  reps <- as.integer(reps)
+
   counts <- as.integer(round(counts))
   total <- sum(counts)
 
@@ -36,7 +63,8 @@ rarefy_counts <- function(counts, depth, seed = NULL) {
          total, ").", call. = FALSE)
   }
   if (depth == total) {
-    return(counts)
+    return(if (reps == 1L) counts
+           else matrix(counts, nrow = length(counts), ncol = reps))
   }
 
   if (!is.null(seed)) {
@@ -52,19 +80,24 @@ rarefy_counts <- function(counts, depth, seed = NULL) {
 
   # Multivariate hypergeometric via sequential binomial draws over the
   # remaining pool. Avoids materialising a length-`total` pool vector.
-  out <- integer(length(counts))
-  remaining_pool <- total
-  remaining_draw <- depth
-  for (i in seq_along(counts)) {
-    if (remaining_draw <= 0L || remaining_pool <= 0L) break
-    drawn <- stats::rhyper(nn = 1, m = counts[i],
-                           n = remaining_pool - counts[i],
-                           k = remaining_draw)
-    out[i] <- drawn
-    remaining_pool <- remaining_pool - counts[i]
-    remaining_draw <- remaining_draw - drawn
+  one_draw <- function() {
+    out <- integer(length(counts))
+    remaining_pool <- total
+    remaining_draw <- depth
+    for (i in seq_along(counts)) {
+      if (remaining_draw <= 0L || remaining_pool <= 0L) break
+      drawn <- stats::rhyper(nn = 1, m = counts[i],
+                             n = remaining_pool - counts[i],
+                             k = remaining_draw)
+      out[i] <- drawn
+      remaining_pool <- remaining_pool - counts[i]
+      remaining_draw <- remaining_draw - drawn
+    }
+    out
   }
-  out
+
+  if (reps == 1L) return(one_draw())
+  vapply(seq_len(reps), function(i) one_draw(), integer(length(counts)))
 }
 
 

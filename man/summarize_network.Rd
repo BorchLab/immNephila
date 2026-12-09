@@ -42,6 +42,22 @@ closeness ignore them.}
 \value{
 A named list of class \code{"immNephila_summary"} with metric
 categories as elements.
+
+Two fields in \code{basic} exist for blocked graphs, where
+\code{filter_v = TRUE} makes the graph a disjoint union of per-V blocks and no
+edge can cross a block. \code{largest_block_fraction} is the combinatorial
+ceiling on \code{largest_component_fraction}, because no component can be
+bigger than the block holding it; on the pooled reference that ceiling
+was 8.21\%, so a gate demanding more than 0.5 could never be met whatever
+the threshold. \code{block_largest_component_fraction} is the size-weighted
+mean, over blocks, of each block's largest-component share, which is the
+connectivity question the global figure cannot answer. Both are
+\code{NA_real_} when the graph carries no block attribute.
+
+In \code{clustering}, \code{clustering_coefficient} is an alias of
+\code{global_transitivity}: both are
+\code{igraph::transitivity(graph, type = "global")}. The alias is deprecated
+and will be removed; read \code{global_transitivity}.
 }
 \description{
 Compute comprehensive topological summary statistics from an immNephila

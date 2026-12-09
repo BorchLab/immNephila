@@ -105,10 +105,14 @@
 #' throughout immNephila.
 #'
 #' @param df A data.frame.
-#' @return The same data.frame with column names remapped.
+#' Canonical column names and the aliases that map onto them
+#'
+#' One source of truth, shared by `.standardize_colnames()`, which renames
+#' columns, and `.canonical_col()`, which renames the *arguments* that point
+#' at them. Keeping them apart is what let `build_network()` reject a
+#' `v_col = "v"` whose column it had already renamed to `v_gene`.
 #' @noRd
-.standardize_colnames <- function(df) {
-    col_map <- list(
+.IMMN_COL_MAP <- list(
         cdr3_aa   = c("cdr3_aa", "CDR3b", "cdr3", "CDR3.beta",
                        "cdr3b", "CDR3_beta", "junction_aa",
                        "CDR3.aa", "cdr3_b_aa"),
@@ -134,7 +138,44 @@
         sample_id = c("sample_id", "sample.id", "patient",
                        "sample", "donor", "Sample"),
         barcode   = c("barcode", "cell_id", "cell.id")
-    )
+)
+
+
+#' Resolve a user-supplied column name to its canonical form
+#'
+#' `.standardize_colnames()` runs before validation and renames e.g. `v` to
+#' `v_gene`, so a caller's `v_col = "v"` then named a column that no longer
+#' existed and validation rejected it by name. This maps the argument through
+#' the same table. A name already present in the data is returned untouched,
+#' which matters when the data carries both an alias and its canonical name:
+#' `.standardize_colnames()` deliberately does not rename in that case.
+#'
+#' @param name A column name, or NULL, or a length-2 vector in paired mode.
+#' @param df The standardised data.
+#' @return The canonical name where one applies, else `name` unchanged.
+#' @noRd
+.canonical_col <- function(name, df) {
+    if (is.null(name)) return(NULL)
+    nms <- names(df)
+    vapply(name, function(nm) {
+        if (is.na(nm) || nm %in% nms) return(nm)
+        for (canonical in names(.IMMN_COL_MAP)) {
+            if (nm %in% .IMMN_COL_MAP[[canonical]] && canonical %in% nms) {
+                return(canonical)
+            }
+        }
+        nm
+    }, character(1), USE.NAMES = FALSE)
+}
+
+
+#' Standardise column names to the canonical set
+#'
+#' @param df A data.frame.
+#' @return The same data.frame with column names remapped.
+#' @noRd
+.standardize_colnames <- function(df) {
+    col_map <- .IMMN_COL_MAP
 
     current <- colnames(df)
     new_names <- current
