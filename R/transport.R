@@ -131,28 +131,7 @@ build_reference_graph <- function(cohort_data,
       verbose = verbose
     )
 
-    # Modulate weights with alpha similarity
-    if (lambda > 0 && igraph::ecount(g) > 0) {
-      if (verbose) message("Modulating edge weights with alpha chain...")
-      g <- .modulate_weights_alpha(
-        g = g,
-        alpha_seqs = sample_map[[seq_col_alpha]],
-        v_genes_alpha = if (filter_v && !is.null(v_col_alpha)) {
-          sample_map[[v_col_alpha]]
-        } else NULL,
-        threshold_alpha = threshold_alpha,
-        lambda = lambda,
-        method = method,
-        filter_v = filter_v
-      )
-    }
-
-    # Override weight_mode to binary if requested (after modulation)
-    if (weight_mode == "binary") {
-      igraph::E(g)$weight <- 1
-    }
-
-    # Add alpha vertex attributes.
+    # Collapse sample_map onto the beta-backbone key.
     # sample_map is keyed on the full node (beta CDR3, alpha CDR3, and both
     # V genes), but build_network() collapsed it onto the beta key, so
     # several alpha variants can share one beta-backbone vertex. Take the
@@ -173,11 +152,43 @@ build_reference_graph <- function(cohort_data,
       seq_col = seq_col,
       v_col   = if (filter_v) v_col else NULL
     )
-    igraph::V(g)$cdr3_aa_alpha <- beta_map[[seq_col_alpha]][match_idx]
-    if (!is.null(v_col_alpha) && v_col_alpha %in% names(beta_map)) {
-      igraph::V(g)$v_gene_alpha <- beta_map[[v_col_alpha]][match_idx]
+
+    # Alpha annotation in vertex order. .modulate_weights_alpha() needs this
+    # and not sample_map's own column. sample_map holds one row per full
+    # node, so it is longer than the vertex set whenever several alpha
+    # variants share a beta node, and alpha edge indices computed on it then
+    # address a different set of things than the graph's vertex indices do.
+    alpha_by_vertex <- beta_map[[seq_col_alpha]][match_idx]
+    v_alpha_by_vertex <- if (!is.null(v_col_alpha) &&
+                             v_col_alpha %in% names(beta_map)) {
+      beta_map[[v_col_alpha]][match_idx]
+    } else NULL
+
+    # Add alpha vertex attributes
+    igraph::V(g)$cdr3_aa_alpha <- alpha_by_vertex
+    if (!is.null(v_alpha_by_vertex)) {
+      igraph::V(g)$v_gene_alpha <- v_alpha_by_vertex
     }
     igraph::V(g)$samples <- beta_map$samples[match_idx]
+
+    # Modulate weights with alpha similarity
+    if (lambda > 0 && igraph::ecount(g) > 0) {
+      if (verbose) message("Modulating edge weights with alpha chain...")
+      g <- .modulate_weights_alpha(
+        g = g,
+        alpha_seqs = alpha_by_vertex,
+        v_genes_alpha = if (filter_v) v_alpha_by_vertex else NULL,
+        threshold_alpha = threshold_alpha,
+        lambda = lambda,
+        method = method,
+        filter_v = filter_v
+      )
+    }
+
+    # Override weight_mode to binary if requested (after modulation)
+    if (weight_mode == "binary") {
+      igraph::E(g)$weight <- 1
+    }
 
     # Store reference graph attributes
     g <- igraph::set_graph_attr(g, "lambda", lambda)
@@ -275,8 +286,10 @@ build_reference_graph <- function(cohort_data,
 #' \code{weight = sim_beta * (1 + lambda * sim_alpha)}
 #'
 #' @param g igraph object (beta-backbone).
-#' @param alpha_seqs Character vector of alpha CDR3 sequences (same order
-#'   as vertices).
+#' @param alpha_seqs Character vector of alpha CDR3 sequences, one per
+#'   vertex and in vertex order. Must have length \code{vcount(g)}: the
+#'   alpha edge list is computed on this vector, so its indices and the
+#'   graph's vertex indices have to mean the same thing.
 #' @param v_genes_alpha Optional V gene alpha vector.
 #' @param threshold_alpha Alpha distance threshold.
 #' @param lambda Modulation strength.
@@ -291,6 +304,18 @@ build_reference_graph <- function(cohort_data,
                                      lambda = 0.2,
                                      method = "normalized_levenshtein",
                                      filter_v = TRUE) {
+  if (length(alpha_seqs) != igraph::vcount(g)) {
+    stop("alpha_seqs has length ", length(alpha_seqs), " but the graph has ",
+         igraph::vcount(g), " vertices. It must hold one alpha sequence per ",
+         "vertex, in vertex order, because the alpha edge list is indexed ",
+         "against it.", call. = FALSE)
+  }
+  if (!is.null(v_genes_alpha) &&
+      length(v_genes_alpha) != igraph::vcount(g)) {
+    stop("v_genes_alpha has length ", length(v_genes_alpha), " but the graph ",
+         "has ", igraph::vcount(g), " vertices.", call. = FALSE)
+  }
+
   el <- igraph::as_data_frame(g, what = "edges")
   if (nrow(el) == 0) return(g)
 
@@ -313,11 +338,13 @@ build_reference_graph <- function(cohort_data,
   # Create lookup for alpha distances
   if (nrow(el_alpha) > 0) {
     # Key: "from_to" with canonical ordering
-    el_alpha$key <- paste(
-      pmin(el_alpha$from, el_alpha$to),
-      pmax(el_alpha$from, el_alpha$to),
-      sep = "_"
-    )
+    # Coerce before pmin(). build_edge_list() returns integer endpoints on
+    # the V-blocked path and character ones on the ungrouped path, and
+    # pmin() on character orders lexicographically, so "10" sorts below "9"
+    # and the key stops matching the integer one built below.
+    a_from <- as.integer(el_alpha$from)
+    a_to <- as.integer(el_alpha$to)
+    el_alpha$key <- paste(pmin(a_from, a_to), pmax(a_from, a_to), sep = "_")
     alpha_dist_lookup <- stats::setNames(el_alpha$distance, el_alpha$key)
   } else {
     alpha_dist_lookup <- stats::setNames(numeric(0), character(0))

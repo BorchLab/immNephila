@@ -242,6 +242,84 @@ test_that("build_reference_graph with alpha modulation runs", {
   expect_true("cdr3_aa_alpha" %in% igraph::vertex_attr_names(rg))
 })
 
+test_that("alpha modulation is aligned to vertices, not to sample_map rows", {
+  # make_paired_cohort() has 7 unique (beta, alpha) pairs over 5 unique beta
+  # CDR3s, so sample_map is longer than the vertex set. Vertices 4 and 5
+  # (beta CAXXYYY and CASSYYY) both carry alpha CAXXYYQ, so their alpha
+  # distance is exactly 0 and that edge must take the full lambda boost.
+  # Passing sample_map's own alpha column instead read its row 5 (CAVDAGN),
+  # found no alpha edge, and substituted threshold_alpha, which silently
+  # dropped the modulation on the one edge that deserved it most. The old
+  # code returned sim_alpha 0 and weight 0.7142857 for that edge.
+  cohort <- make_paired_cohort()
+  rg <- build_reference_graph(
+    cohort,
+    seq_col = "cdr3_aa_beta",
+    v_col = "v_gene_beta",
+    seq_col_alpha = "cdr3_aa_alpha",
+    v_col_alpha = "v_gene_alpha",
+    threshold = 0.3,
+    threshold_alpha = 0.3,
+    lambda = 0.2,
+    weight_mode = "weighted",
+    filter_v = FALSE,
+    verbose = FALSE
+  )
+
+  expect_equal(length(igraph::V(rg)$cdr3_aa_alpha), igraph::vcount(rg))
+
+  el <- igraph::as_data_frame(rg, what = "edges")
+  alpha_v <- igraph::V(rg)$cdr3_aa_alpha
+  from_i <- match(as.character(el$from), igraph::V(rg)$name)
+  to_i <- match(as.character(el$to), igraph::V(rg)$name)
+  same_alpha <- alpha_v[from_i] == alpha_v[to_i]
+
+  expect_true(any(same_alpha))
+
+  # Identical alpha chains sit at distance 0, so
+  # sim_alpha = max(0, 1 - d / threshold_alpha) = 1.
+  expect_equal(el$distance_alpha[same_alpha], rep(0, sum(same_alpha)))
+  expect_equal(el$sim_alpha[same_alpha], rep(1, sum(same_alpha)))
+
+  # weight = sim_beta * (1 + lambda * sim_alpha), with sim_beta = 1 - distance
+  expect_equal(el$weight[same_alpha], (1 - el$distance[same_alpha]) * 1.2)
+
+  # An edge with no alpha neighbour keeps its beta weight untouched.
+  no_alpha <- el$sim_alpha == 0
+  expect_true(any(no_alpha))
+  expect_equal(el$weight[no_alpha], 1 - el$distance[no_alpha])
+})
+
+test_that(".modulate_weights_alpha rejects a misaligned alpha vector", {
+  g <- igraph::make_empty_graph(n = 3, directed = FALSE)
+  g <- igraph::add_edges(g, c(1, 2))
+  igraph::V(g)$name <- as.character(seq_len(3))
+  igraph::E(g)$weight <- 1
+
+  expect_error(
+    .modulate_weights_alpha(
+      g = g,
+      alpha_seqs = c("CAVDAGN", "CAVDAGR", "CAGSTYQ", "CAXXYYQ"),
+      threshold_alpha = 0.3,
+      lambda = 0.2,
+      filter_v = FALSE
+    ),
+    "one alpha sequence per vertex"
+  )
+
+  expect_error(
+    .modulate_weights_alpha(
+      g = g,
+      alpha_seqs = c("CAVDAGN", "CAVDAGR", "CAGSTYQ"),
+      v_genes_alpha = c("TRAV1-2", "TRAV1-2"),
+      threshold_alpha = 0.3,
+      lambda = 0.2,
+      filter_v = TRUE
+    ),
+    "v_genes_alpha has length"
+  )
+})
+
 test_that("build_reference_graph with lambda=0 is pure beta-backbone", {
   cohort <- make_paired_cohort()
   rg_pure <- build_reference_graph(
