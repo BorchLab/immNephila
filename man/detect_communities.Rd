@@ -7,7 +7,7 @@
 detect_communities(
   graph,
   method = c("leiden", "louvain", "walktrap"),
-  resolution = 1,
+  resolution = NULL,
   objective = c("cpm", "modularity"),
   n_iterations = 10,
   seed = NULL
@@ -19,9 +19,16 @@ detect_communities(
 \item{method}{Community detection algorithm: \code{"leiden"} (default),
 \code{"louvain"}, or \code{"walktrap"}.}
 
-\item{resolution}{Resolution parameter for Leiden/Louvain. Higher values
-produce more communities. Typical ranges for TCR networks: Level 1
-(0.01-0.1), Level 2 (0.5-2.0), Level 3 (5.0-20.0).}
+\item{resolution}{Resolution for Leiden/Louvain. Higher values produce
+more communities. \strong{Its meaning depends on \code{objective}.} Under
+\code{"cpm"} the useful range sits well below the largest edge weight: CPM
+joins two nodes linked by weight \emph{w} only when \emph{w > resolution}, and
+\code{build_network()} similarity weights lie in (0, 1], so any
+\code{resolution >= max(E(graph)$weight)} returns one community per node.
+Useful CPM values are roughly 0.01 to 0.5. The wider ranges that suit
+modularity, 0.5 to 2.0 and above, are degenerate under CPM. \code{NULL}
+(default) selects 0.05 for CPM and 1.0 for modularity. A degenerate
+partition warns either way.}
 
 \item{objective}{Optimization objective for Leiden: \code{"cpm"} (Constant
 Potts Model) or \code{"modularity"}. CPM has absolute density interpretation
@@ -48,6 +55,6 @@ immNephila-specific defaults.
 data(nephila_example)
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 g <- build_network(sub, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
-comm <- detect_communities(g, resolution = 1.0)
+comm <- detect_communities(g, resolution = 0.05)
 comm
 }

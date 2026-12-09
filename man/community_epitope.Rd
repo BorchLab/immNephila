@@ -39,7 +39,7 @@ data(nephila_example)
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 g <- build_network(sub, threshold = 0.15, filter_v = FALSE,
                    verbose = FALSE)
-comm <- detect_communities(g, resolution = 1.0)
+comm <- detect_communities(g, resolution = 0.05)
 seqs <- igraph::vertex_attr(g, "cdr3_aa")
 ref <- data.frame(
     cdr3_aa = seqs[seq_len(min(10, length(seqs)))],

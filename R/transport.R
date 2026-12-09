@@ -44,6 +44,9 @@
 #'   0 for pure beta-backbone, 1 for equal alpha contribution.
 #' @param weight_mode Edge weighting (passed to [build_network()]).
 #' @param filter_v Logical. V-gene filtering (passed to [build_network()]).
+#' @param normalize_v Normalise the V gene vocabulary before use (passed to
+#'   [build_network()]). Default FALSE. The setting is stored on the returned
+#'   graph as the `v_normalized` graph attribute.
 #' @param verbose Print progress?
 #'
 #' @return An igraph object representing the cohort-level reference graph
@@ -72,7 +75,8 @@ build_reference_graph <- function(cohort_data,
                                   lambda = 0.2,
                                   weight_mode = c("binary", "weighted"),
                                   filter_v = TRUE,
-                                  verbose = TRUE) {
+                                  verbose = TRUE,
+                                  normalize_v = FALSE) {
   method <- match.arg(method)
   weight_mode <- match.arg(weight_mode)
   paired_ref <- !is.null(seq_col_alpha)
@@ -92,6 +96,15 @@ build_reference_graph <- function(cohort_data,
   } else if (is.data.frame(cohort_data)) {
     cohort_data <- .standardize_colnames(as.data.frame(cohort_data))
   }
+
+  # Resolve the caller's column names through the same alias table the
+  # standardisation above applied to the data.
+  seq_col       <- .canonical_col(seq_col, cohort_data)
+  v_col         <- .canonical_col(v_col, cohort_data)
+  seq_col_alpha <- .canonical_col(seq_col_alpha, cohort_data)
+  v_col_alpha   <- .canonical_col(v_col_alpha, cohort_data)
+  sample_col    <- .canonical_col(sample_col, cohort_data)
+  count_col     <- .canonical_col(count_col, cohort_data)
 
   if (!sample_col %in% names(cohort_data)) {
     stop("Column '", sample_col, "' not found in data.", call. = FALSE)
@@ -128,31 +141,11 @@ build_reference_graph <- function(cohort_data,
       weight_mode = "weighted",
       threshold = threshold,
       method = method,
-      verbose = verbose
+      verbose = verbose,
+      normalize_v = normalize_v
     )
 
-    # Modulate weights with alpha similarity
-    if (lambda > 0 && igraph::ecount(g) > 0) {
-      if (verbose) message("Modulating edge weights with alpha chain...")
-      g <- .modulate_weights_alpha(
-        g = g,
-        alpha_seqs = sample_map[[seq_col_alpha]],
-        v_genes_alpha = if (filter_v && !is.null(v_col_alpha)) {
-          sample_map[[v_col_alpha]]
-        } else NULL,
-        threshold_alpha = threshold_alpha,
-        lambda = lambda,
-        method = method,
-        filter_v = filter_v
-      )
-    }
-
-    # Override weight_mode to binary if requested (after modulation)
-    if (weight_mode == "binary") {
-      igraph::E(g)$weight <- 1
-    }
-
-    # Add alpha vertex attributes.
+    # Collapse sample_map onto the beta-backbone key.
     # sample_map is keyed on the full node (beta CDR3, alpha CDR3, and both
     # V genes), but build_network() collapsed it onto the beta key, so
     # several alpha variants can share one beta-backbone vertex. Take the
@@ -173,11 +166,43 @@ build_reference_graph <- function(cohort_data,
       seq_col = seq_col,
       v_col   = if (filter_v) v_col else NULL
     )
-    igraph::V(g)$cdr3_aa_alpha <- beta_map[[seq_col_alpha]][match_idx]
-    if (!is.null(v_col_alpha) && v_col_alpha %in% names(beta_map)) {
-      igraph::V(g)$v_gene_alpha <- beta_map[[v_col_alpha]][match_idx]
+
+    # Alpha annotation in vertex order. .modulate_weights_alpha() needs this
+    # and not sample_map's own column. sample_map holds one row per full
+    # node, so it is longer than the vertex set whenever several alpha
+    # variants share a beta node, and alpha edge indices computed on it then
+    # address a different set of things than the graph's vertex indices do.
+    alpha_by_vertex <- beta_map[[seq_col_alpha]][match_idx]
+    v_alpha_by_vertex <- if (!is.null(v_col_alpha) &&
+                             v_col_alpha %in% names(beta_map)) {
+      beta_map[[v_col_alpha]][match_idx]
+    } else NULL
+
+    # Add alpha vertex attributes
+    igraph::V(g)$cdr3_aa_alpha <- alpha_by_vertex
+    if (!is.null(v_alpha_by_vertex)) {
+      igraph::V(g)$v_gene_alpha <- v_alpha_by_vertex
     }
     igraph::V(g)$samples <- beta_map$samples[match_idx]
+
+    # Modulate weights with alpha similarity
+    if (lambda > 0 && igraph::ecount(g) > 0) {
+      if (verbose) message("Modulating edge weights with alpha chain...")
+      g <- .modulate_weights_alpha(
+        g = g,
+        alpha_seqs = alpha_by_vertex,
+        v_genes_alpha = if (filter_v) v_alpha_by_vertex else NULL,
+        threshold_alpha = threshold_alpha,
+        lambda = lambda,
+        method = method,
+        filter_v = filter_v
+      )
+    }
+
+    # Override weight_mode to binary if requested (after modulation)
+    if (weight_mode == "binary") {
+      igraph::E(g)$weight <- 1
+    }
 
     # Store reference graph attributes
     g <- igraph::set_graph_attr(g, "lambda", lambda)
@@ -210,7 +235,8 @@ build_reference_graph <- function(cohort_data,
       weight_mode = weight_mode,
       threshold = threshold,
       method = method,
-      verbose = verbose
+      verbose = verbose,
+      normalize_v = normalize_v
     )
 
     # Add samples attribute.
@@ -225,6 +251,20 @@ build_reference_graph <- function(cohort_data,
     )
     igraph::V(g)$samples <- sample_map$samples[match_idx]
   }
+
+  # Provenance. The `samples` vertex attribute written before 0.99.2 was
+  # keyed on the sequence alone, so every V-variant of a multi-V sequence
+  # inherited the first variant's donor set. A stored .rds carried no record
+  # of that, and the only way to detect it was to re-derive the vertex set.
+  # These stamps let validate_reference_graph() answer it from the object.
+  g <- igraph::set_graph_attr(
+    g, "samples_key", if (filter_v) "cdr3_aa+v_gene" else "cdr3_aa"
+  )
+  g <- igraph::set_graph_attr(g, "v_normalized", isTRUE(normalize_v))
+  g <- igraph::set_graph_attr(g, "reference_built_by",
+                              "build_reference_graph")
+  g <- igraph::set_graph_attr(g, "immNephila_version",
+                              as.character(utils::packageVersion("immNephila")))
 
   g
 }
@@ -275,8 +315,10 @@ build_reference_graph <- function(cohort_data,
 #' \code{weight = sim_beta * (1 + lambda * sim_alpha)}
 #'
 #' @param g igraph object (beta-backbone).
-#' @param alpha_seqs Character vector of alpha CDR3 sequences (same order
-#'   as vertices).
+#' @param alpha_seqs Character vector of alpha CDR3 sequences, one per
+#'   vertex and in vertex order. Must have length \code{vcount(g)}: the
+#'   alpha edge list is computed on this vector, so its indices and the
+#'   graph's vertex indices have to mean the same thing.
 #' @param v_genes_alpha Optional V gene alpha vector.
 #' @param threshold_alpha Alpha distance threshold.
 #' @param lambda Modulation strength.
@@ -291,6 +333,18 @@ build_reference_graph <- function(cohort_data,
                                      lambda = 0.2,
                                      method = "normalized_levenshtein",
                                      filter_v = TRUE) {
+  if (length(alpha_seqs) != igraph::vcount(g)) {
+    stop("alpha_seqs has length ", length(alpha_seqs), " but the graph has ",
+         igraph::vcount(g), " vertices. It must hold one alpha sequence per ",
+         "vertex, in vertex order, because the alpha edge list is indexed ",
+         "against it.", call. = FALSE)
+  }
+  if (!is.null(v_genes_alpha) &&
+      length(v_genes_alpha) != igraph::vcount(g)) {
+    stop("v_genes_alpha has length ", length(v_genes_alpha), " but the graph ",
+         "has ", igraph::vcount(g), " vertices.", call. = FALSE)
+  }
+
   el <- igraph::as_data_frame(g, what = "edges")
   if (nrow(el) == 0) return(g)
 
@@ -313,11 +367,13 @@ build_reference_graph <- function(cohort_data,
   # Create lookup for alpha distances
   if (nrow(el_alpha) > 0) {
     # Key: "from_to" with canonical ordering
-    el_alpha$key <- paste(
-      pmin(el_alpha$from, el_alpha$to),
-      pmax(el_alpha$from, el_alpha$to),
-      sep = "_"
-    )
+    # Coerce before pmin(). build_edge_list() returns integer endpoints on
+    # the V-blocked path and character ones on the ungrouped path, and
+    # pmin() on character orders lexicographically, so "10" sorts below "9"
+    # and the key stops matching the integer one built below.
+    a_from <- as.integer(el_alpha$from)
+    a_to <- as.integer(el_alpha$to)
+    el_alpha$key <- paste(pmin(a_from, a_to), pmax(a_from, a_to), sep = "_")
     alpha_dist_lookup <- stats::setNames(el_alpha$distance, el_alpha$key)
   } else {
     alpha_dist_lookup <- stats::setNames(numeric(0), character(0))
@@ -367,7 +423,8 @@ build_reference_graph <- function(cohort_data,
 #'   below the smallest matched depth across the cohort.
 #' @param rarefy_reps Number of rarefaction draws to average over when
 #'   `rarefy_to` is set (default 1). Averaging several draws reduces the
-#'   Monte-Carlo noise of a single subsample.
+#'   Monte-Carlo noise of a single subsample. See the Rarefaction section for
+#'   what it does to a distance computed afterwards.
 #' @param seed Optional integer seed for reproducible rarefaction. The global
 #'   RNG stream is saved and restored.
 #' @param hill_q Hill-number order controlling abundance weighting via
@@ -378,12 +435,46 @@ build_reference_graph <- function(cohort_data,
 #'   every matched clone, the most depth-sensitive choice). Any `hill_q`
 #'   other than 1 returns a normalized distribution.
 #' @param normalize If TRUE, normalize to sum to 1.
+#' @section Rarefaction:
+#' When `rarefy_reps > 1` the draws are averaged \emph{before} the
+#' distribution is returned, so the averaged occupancy is denser than any
+#' single draw. Measured on a real cohort, raising `rarefy_reps` from 1 to 5
+#' tripled the nonzero bins, 42.6 to 129.3, and shortened every transport
+#' distance, 6.0738 to 4.6919. That is a valid point estimate, but it means
+#' \strong{distances computed at different `rarefy_reps` are not
+#' comparable}: averaging belongs after the distance, not before it. Use one
+#' `rarefy_reps` for every arm of a comparison. The estimator whose average
+#' is the average of distances is `rarefy_reps = 1` with the distance
+#' averaged over repeated calls, which is how [depth_sensitivity()] is built;
+#' [rarefy_counts()] with `reps > 1` returns the draws for that purpose.
+#'
+#' @param normalize_v Pass both the reference's and the query's V gene names
+#'   through [normalize_v_gene()] before matching. Default FALSE, which
+#'   matches on the gene string exactly as written. Set TRUE when the
+#'   reference and the query come from different annotation pipelines, for
+#'   instance an IMGT-style reference (`TRBV9-1`) and an Adaptive immunoSeq
+#'   query (`TRBV02-01`), which otherwise match nothing at all. A vocabulary
+#'   check warns when the two barely intersect, whatever this is set to.
 #'
 #' @return Named numeric vector, a probability distribution over graph
-#'   nodes (or communities). Three attributes record what the mapping
-#'   dropped, because sequences missing from the reference never enter the
-#'   distribution:
+#'   nodes (or communities).
+#'
+#'   The names identify a coordinate, which is not the same as a sequence.
+#'   When the reference carries a V gene and `v_col` is in use there is one
+#'   node per (sequence, V gene), so the names are the composite key
+#'   `paste(cdr3, v_gene, sep = "\r")`; the sequence alone named several
+#'   coordinates and indexing by it silently returned the first. Otherwise
+#'   the names are the sequences. `ref_cdr3` and `ref_v_gene` attributes hold
+#'   the components so they need no parsing, and positional indexing is
+#'   always safe. With `membership` the names are the community ids.
+#'
+#'   Three further attributes record what the mapping dropped, because
+#'   sequences missing from the reference never enter the distribution:
 #'   * `frac_unmatched`: fraction of input rows with no reference node.
+#'     This is a nuisance covariate, not a privateness statistic: against a
+#'     reference built from the same donors every clonotype maps by
+#'     construction, so it is identically zero. Use [private_fraction()] for
+#'     the leave-one-out quantity it is often mistaken for.
 #'   * `mass_unmatched`: fraction of total count on those rows.
 #'   * `n_matched`: number of input rows that mapped.
 #'
@@ -411,7 +502,8 @@ map_repertoire_distribution <- function(patient_data,
                                         rarefy_reps = 1,
                                         seed = NULL,
                                         hill_q = 1,
-                                        normalize = TRUE) {
+                                        normalize = TRUE,
+                                        normalize_v = FALSE) {
   if (!igraph::is_igraph(ref_graph)) {
     stop("`ref_graph` must be an igraph object.", call. = FALSE)
   }
@@ -422,6 +514,13 @@ map_repertoire_distribution <- function(patient_data,
   } else if (is.data.frame(patient_data)) {
     patient_data <- .standardize_colnames(as.data.frame(patient_data))
   }
+
+  # Resolve the caller's column names through the same alias table. `v_col`
+  # in particular is tested against names(patient_data) below, and the
+  # standardisation above may already have renamed its column.
+  seq_col   <- .canonical_col(seq_col, patient_data)
+  v_col     <- .canonical_col(v_col, patient_data)
+  count_col <- .canonical_col(count_col, patient_data)
 
   ref_seqs <- igraph::vertex_attr(ref_graph, "cdr3_aa")
   if (is.null(ref_seqs)) {
@@ -453,12 +552,30 @@ map_repertoire_distribution <- function(patient_data,
   use_v <- !is.null(v_col) && !is.null(ref_v) &&
     v_col %in% names(patient_data)
   if (use_v) {
+    patient_v <- patient_data[[v_col]]
+    # Two sources written in different styles match nothing and say nothing
+    # about it, so the check is not optional. Under `normalize_v = TRUE` it
+    # reports only a gap normalisation cannot close, because telling the
+    # caller to pass the argument they just passed is noise.
+    .check_v_vocabulary(patient_v, ref_v, normalized = isTRUE(normalize_v))
+    if (isTRUE(normalize_v)) {
+      ref_v     <- normalize_v_gene(ref_v)
+      patient_v <- normalize_v_gene(patient_v)
+    }
     ref_key     <- paste(ref_seqs, ref_v, sep = "\r")
-    patient_key <- paste(patient_seqs, patient_data[[v_col]], sep = "\r")
+    patient_key <- paste(patient_seqs, patient_v, sep = "\r")
   } else {
     ref_key     <- ref_seqs
     patient_key <- patient_seqs
   }
+  # Name the result by whatever key actually identifies a coordinate. Under
+  # filter_v = TRUE there is one vertex per (sequence, V gene), so the
+  # sequence alone named several coordinates and indexing by name silently
+  # returned the first of them. The composite key is unique and keeps the
+  # sequence legible; the components are attached below so a caller can
+  # split them without parsing.
+  node_names <- ref_key
+
   match_idx <- match(patient_key, ref_key)
   matched <- !is.na(match_idx)
 
@@ -483,7 +600,7 @@ map_repertoire_distribution <- function(patient_data,
   # Build distribution over reference nodes
   n_ref <- length(ref_seqs)
   dist_vec <- numeric(n_ref)
-  names(dist_vec) <- ref_seqs
+  names(dist_vec) <- node_names
 
   hit <- rowsum(as.numeric(patient_counts[matched]), match_idx[matched],
                 reorder = FALSE)
@@ -506,7 +623,7 @@ map_repertoire_distribution <- function(patient_data,
       acc <- acc + rarefy_counts(dist_vec, depth = rarefy_to, seed = NULL)
     }
     dist_vec <- acc / rarefy_reps
-    names(dist_vec) <- ref_seqs
+    names(dist_vec) <- node_names
   }
 
   # Aggregate to community level if membership provided
@@ -535,6 +652,8 @@ map_repertoire_distribution <- function(patient_data,
     if (total > 0) dist_vec <- dist_vec / total
   }
 
+  attr(dist_vec, "ref_cdr3") <- ref_seqs
+  attr(dist_vec, "ref_v_gene") <- ref_v
   attr(dist_vec, "frac_unmatched") <- frac_unmatched
   attr(dist_vec, "mass_unmatched") <- mass_unmatched
   attr(dist_vec, "n_matched") <- sum(matched)
@@ -701,7 +820,10 @@ repertoire_wasserstein <- function(dist_a,
                                   method = "networkflow")
     distance <- sum(tplan$mass * cost_mat[cbind(tplan$from, tplan$to)])
     out <- list(distance = distance, transport_cost = distance,
-                converged = TRUE, iterations = NA_integer_)
+                converged = TRUE, iterations = NA_integer_,
+                marginal_error = 0,
+                epsilon = NA_real_)
+    attr(out, "epsilon") <- NA_real_
     if (return_plan) {
       m <- matrix(0, n, n)
       m[cbind(tplan$from, tplan$to)] <- tplan$mass
@@ -736,18 +858,39 @@ repertoire_wasserstein <- function(dist_a,
     }
   }
 
+  marginal_error <- max(res$err)
+
   if (!converged) {
-    warning("Sinkhorn did not converge in ", max_iter,
-            " iterations (marginal error ", signif(max(res$err), 3),
-            "). Raise `epsilon` or `max_iter`.", call. = FALSE)
+    # Small epsilon is the transport regime and needs the most iterations, so
+    # the one setting where the result is a genuine transport distance is the
+    # one that warns. Report the error reached and say whether it matters,
+    # and carry a class so a loop can count these instead of emitting one
+    # warning per pair.
+    rlang::warn(
+      paste0("Sinkhorn did not converge in ", max_iter,
+             " iterations (marginal error ", signif(marginal_error, 3),
+             ", tol ", signif(tol, 3), "). ",
+             if (marginal_error < 1e-3) {
+               "An error this size is usually negligible against the distance."
+             } else {
+               "An error this size is large; treat the distance as unreliable."
+             },
+             " Raise `max_iter`, or `epsilon`."),
+      class = "immNephila_sinkhorn_nonconvergence"
+    )
   }
 
   out <- list(distance = unname(distance), transport_cost = unname(res$cost),
               converged = converged, iterations = res$iter,
+              marginal_error = marginal_error,
               epsilon = op$epsilon)
   if (return_plan) {
     out$plan <- .sinkhorn_plan(op, res$U[, 1], res$V[, 1], a, b)
   }
+  # Also an attribute, because cohort_ot_matrix() returns a `dist` and can
+  # only carry it that way, and code written against one convention silently
+  # recorded NA under the other.
+  attr(out, "epsilon") <- op$epsilon
   out
 }
 
@@ -893,7 +1036,16 @@ cohort_ot_matrix <- function(distributions,
 #'   The plan and its persistent/short/long-range decomposition are taken
 #'   from the pre-post coupling and are unaffected. The cost of that coupling
 #'   is always returned as `transport_cost`.
-#' @param decompose If TRUE, decompose transport into components.
+#' @param decompose If TRUE, decompose transport into persistent,
+#'   short-range and long-range components. The split is descriptive and
+#'   needs a between-sample control to be interpretable. Measured on a real
+#'   longitudinal cohort: the short-range component, which is the part the
+#'   graph supplies, does not separate same-donor from different-donor pairs
+#'   (Wilcoxon p = 0.1249), and the persistent component tracks plain
+#'   clonotype overlap at Spearman 0.9382. Compare each component against
+#'   different-donor pairs from the same timepoints before reading a
+#'   within-donor change into it; [constant_cost_control()] is the matching
+#'   control for the graph's contribution.
 #' @param short_range_threshold Graph distance cutoff. If NULL, defaults
 #'   to the median positive cost for a dense cost. For a truncated cost the
 #'   default counts every stored near pair as short range and every far pair

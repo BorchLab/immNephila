@@ -16,7 +16,8 @@ map_repertoire_distribution(
   rarefy_reps = 1,
   seed = NULL,
   hill_q = 1,
-  normalize = TRUE
+  normalize = TRUE,
+  normalize_v = FALSE
 )
 }
 \arguments{
@@ -45,7 +46,8 @@ below the smallest matched depth across the cohort.}
 
 \item{rarefy_reps}{Number of rarefaction draws to average over when
 \code{rarefy_to} is set (default 1). Averaging several draws reduces the
-Monte-Carlo noise of a single subsample.}
+Monte-Carlo noise of a single subsample. See the Rarefaction section for
+what it does to a distance computed afterwards.}
 
 \item{seed}{Optional integer seed for reproducible rarefaction. The global
 RNG stream is saved and restored.}
@@ -59,14 +61,36 @@ every matched clone, the most depth-sensitive choice). Any \code{hill_q}
 other than 1 returns a normalized distribution.}
 
 \item{normalize}{If TRUE, normalize to sum to 1.}
+
+\item{normalize_v}{Pass both the reference's and the query's V gene names
+through \code{\link[=normalize_v_gene]{normalize_v_gene()}} before matching. Default FALSE, which
+matches on the gene string exactly as written. Set TRUE when the
+reference and the query come from different annotation pipelines, for
+instance an IMGT-style reference (\code{TRBV9-1}) and an Adaptive immunoSeq
+query (\code{TRBV02-01}), which otherwise match nothing at all. A vocabulary
+check warns when the two barely intersect, whatever this is set to.}
 }
 \value{
 Named numeric vector, a probability distribution over graph
-nodes (or communities). Three attributes record what the mapping
-dropped, because sequences missing from the reference never enter the
-distribution:
+nodes (or communities).
+
+The names identify a coordinate, which is not the same as a sequence.
+When the reference carries a V gene and \code{v_col} is in use there is one
+node per (sequence, V gene), so the names are the composite key
+\code{paste(cdr3, v_gene, sep = "\\r")}; the sequence alone named several
+coordinates and indexing by it silently returned the first. Otherwise
+the names are the sequences. \code{ref_cdr3} and \code{ref_v_gene} attributes hold
+the components so they need no parsing, and positional indexing is
+always safe. With \code{membership} the names are the community ids.
+
+Three further attributes record what the mapping dropped, because
+sequences missing from the reference never enter the distribution:
 \itemize{
 \item \code{frac_unmatched}: fraction of input rows with no reference node.
+This is a nuisance covariate, not a privateness statistic: against a
+reference built from the same donors every clonotype maps by
+construction, so it is identically zero. Use \code{\link[=private_fraction]{private_fraction()}} for
+the leave-one-out quantity it is often mistaken for.
 \item \code{mass_unmatched}: fraction of total count on those rows.
 \item \code{n_matched}: number of input rows that mapped.
 }
@@ -80,6 +104,21 @@ subsetting, so extract them before manipulating the vector.
 Create a probability distribution over reference graph nodes from
 a patient's clonotype frequencies.
 }
+\section{Rarefaction}{
+
+When \code{rarefy_reps > 1} the draws are averaged \emph{before} the
+distribution is returned, so the averaged occupancy is denser than any
+single draw. Measured on a real cohort, raising \code{rarefy_reps} from 1 to 5
+tripled the nonzero bins, 42.6 to 129.3, and shortened every transport
+distance, 6.0738 to 4.6919. That is a valid point estimate, but it means
+\strong{distances computed at different \code{rarefy_reps} are not
+comparable}: averaging belongs after the distance, not before it. Use one
+\code{rarefy_reps} for every arm of a comparison. The estimator whose average
+is the average of distances is \code{rarefy_reps = 1} with the distance
+averaged over repeated calls, which is how \code{\link[=depth_sensitivity]{depth_sensitivity()}} is built;
+\code{\link[=rarefy_counts]{rarefy_counts()}} with \code{reps > 1} returns the draws for that purpose.
+}
+
 \examples{
 data(nephila_example)
 rg <- build_reference_graph(nephila_example, threshold = 0.15,

@@ -183,3 +183,61 @@ test_that("paired reference unions samples over the beta key", {
   expect_equal(igraph::V(g)$cdr3_aa_alpha[idx], "CAGSTYQ")
   expect_equal(igraph::V(g)$v_gene_alpha[idx], "TRAV12-1")
 })
+
+
+# ---------------------------------------------------------------------------
+# 0.99.4: the distribution's names identify a coordinate, not a sequence
+# ---------------------------------------------------------------------------
+
+test_that("map_repertoire_distribution names are unique under filter_v", {
+  # The same CDR3 under two V genes: two nodes, one sequence.
+  ref <- data.frame(
+    cdr3_aa = c("CASSLGQAYF", "CASSLGQAYF", "CASSLGQAYW", "CASSLGQGYF"),
+    v_gene = c("TRBV9-1", "TRBV2-1", "TRBV9-1", "TRBV2-1"),
+    sample_id = c("s1", "s2", "s1", "s2"),
+    count = 1
+  )
+  rg <- suppressWarnings(
+    build_reference_graph(ref, threshold = 0.2, verbose = FALSE)
+  )
+  pat <- data.frame(
+    cdr3_aa = c("CASSLGQAYF", "CASSLGQAYW"),
+    v_gene = c("TRBV2-1", "TRBV9-1"),
+    count = c(10, 5)
+  )
+  d <- map_repertoire_distribution(pat, rg)
+
+  expect_equal(anyDuplicated(names(d)), 0L)
+  expect_equal(length(d), igraph::vcount(rg))
+
+  # the components are recoverable without parsing the key
+  expect_equal(attr(d, "ref_cdr3"), igraph::V(rg)$cdr3_aa)
+  expect_equal(attr(d, "ref_v_gene"), igraph::V(rg)$v_gene)
+
+  # and the mass is on the right V variant, not the first one
+  i <- which(igraph::V(rg)$cdr3_aa == "CASSLGQAYF" &
+               igraph::V(rg)$v_gene == "TRBV2-1")
+  j <- which(igraph::V(rg)$cdr3_aa == "CASSLGQAYF" &
+               igraph::V(rg)$v_gene == "TRBV9-1")
+  expect_gt(d[i], 0)
+  expect_equal(unname(d[j]), 0)
+
+  # unmatched_mass() still reads its attributes
+  expect_equal(unmatched_mass(d), 0)
+})
+
+test_that("a sequence-only reference keeps sequence names", {
+  ref <- data.frame(
+    cdr3_aa = c("CASSLGQAYF", "CASSLGQAYW", "CASSLGQGYF"),
+    sample_id = "s1", count = 1
+  )
+  rg <- suppressWarnings(
+    build_reference_graph(ref, threshold = 0.2, filter_v = FALSE,
+                          verbose = FALSE)
+  )
+  pat <- data.frame(cdr3_aa = c("CASSLGQAYF", "CASSLGQAYW"), count = c(3, 1))
+  d <- map_repertoire_distribution(pat, rg, count_col = "count")
+  expect_true("CASSLGQAYF" %in% names(d))
+  expect_equal(anyDuplicated(names(d)), 0L)
+  expect_gt(d[["CASSLGQAYF"]], d[["CASSLGQAYW"]])
+})

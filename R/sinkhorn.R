@@ -17,6 +17,36 @@
   }
   d[1]
 }
+#' Median positive entry of a truncated cost, without densifying it
+#'
+#' `as.matrix()` on a truncated cost gives `2 * nnz` near values and
+#' `2 * (n(n-1)/2 - nnz)` copies of the radius, with the zero diagonal
+#' excluded by `> 0`. Every unstored pair sits at exactly the radius and the
+#' radius bounds every stored value from above, so the median of that
+#' multiset needs only the sorted stored values and a count. This reproduces
+#' the dense branch's `stats::median(pos)` exactly, including R's averaging
+#' of the two middle order statistics.
+#'
+#' The compiled kernel emits each unordered pair once and skips the diagonal
+#' (`if (w > s)` in src/truncated_distances.cpp), so `length(cost$D@x)` is
+#' the count of distinct off-diagonal near pairs.
+#'
+#' @param cost An `immNephila_truncated_cost`.
+#' @return A single positive number.
+#' @noRd
+.truncated_cost_median <- function(cost) {
+  tot <- cost$n * (cost$n - 1) / 2
+  if (tot <= 0) return(cost$radius)
+  xs <- sort(cost$D@x)
+  m <- 2 * tot
+  kth <- function(k) {
+    i <- ceiling(k / 2)
+    if (i <= length(xs)) xs[i] else cost$radius
+  }
+  0.5 * (kth(m / 2) + kth(m / 2 + 1))
+}
+
+
 
 
 #' Build the kernel operator for a cost
@@ -51,14 +81,31 @@
   # Scale of the cost: epsilon only means something relative to it
   if (truncated) {
     c_max <- cost$radius
-    c_typ <- cost$radius
+    # One rule for both cost types: 5% of the median of the full cost. The
+    # old rule used the radius here and the median there, which are not
+    # comparable, and the two disagreed by a factor of 1.5 on a connected
+    # graph and reordered which samples were nearest. On a subcritical
+    # graph the median IS the radius, so that case is unchanged.
+    c_typ <- .truncated_cost_median(cost)
   } else {
     pos <- cost[is.finite(cost) & cost > 0]
     c_max <- if (length(pos)) max(pos) else 0
     c_typ <- if (length(pos)) stats::median(pos) else 1
   }
-  if (is.null(epsilon)) {
+  auto_epsilon <- is.null(epsilon)
+  if (auto_epsilon) {
     epsilon <- 0.05 * c_typ
+    # A well-connected cost can have a median far below its maximum, and 5%
+    # of that median can underflow exp(-cost / epsilon). Erroring here would
+    # be an error about an argument the caller never passed, so clamp and
+    # say so instead.
+    if (c_max / epsilon > 700) {
+      epsilon <- c_max / 500
+      message("5% of the median cost (", signif(0.05 * c_typ, 3),
+              ") would underflow exp(-cost / epsilon) against a maximum ",
+              "cost of ", signif(c_max, 3), ". Using epsilon = ",
+              signif(epsilon, 3), ". Pass `epsilon` to override.")
+    }
   }
   if (!is.numeric(epsilon) || length(epsilon) != 1 || !(epsilon > 0)) {
     stop("`epsilon` must be a single positive number, or NULL for 5% of ",
@@ -395,4 +442,38 @@ as.matrix.immNephila_sparse_plan <- function(x, ...) {
 
   c(flow_entropy = entropy, max_flow = max(stored, far_max),
     n_active_flows = n_active)
+}
+
+
+#' Count Sinkhorn non-convergence across a loop instead of warning per call
+#'
+#' `cohort_ot_matrix()` aggregates into an `n_not_converged` attribute, which
+#' is the right behaviour: a sweep over 406 sample pairs otherwise emits up to
+#' 406 warnings and R collapses them to "There were 50 or more warnings",
+#' which hides every one. This gives the one-pair-at-a-time callers the same
+#' behaviour by catching the classed condition
+#' `immNephila_sinkhorn_nonconvergence` that `repertoire_wasserstein()`
+#' signals.
+#'
+#' @param expr An expression that may call `repertoire_wasserstein()` many
+#'   times.
+#' @return A list with `value` and `n_not_converged`.
+#' @noRd
+.collect_nonconvergence <- function(expr) {
+  n_bad <- 0L
+  worst <- 0
+  val <- withCallingHandlers(
+    expr,
+    immNephila_sinkhorn_nonconvergence = function(w) {
+      n_bad <<- n_bad + 1L
+      invokeRestart("muffleWarning")
+    }
+  )
+  if (n_bad > 0) {
+    warning(n_bad, " of the Sinkhorn solves in this call did not reach the ",
+            "marginal-error tolerance. Read `n_not_converged` for the count ",
+            "and raise `max_iter` or `epsilon` if it matters.",
+            call. = FALSE)
+  }
+  list(value = val, n_not_converged = n_bad)
 }

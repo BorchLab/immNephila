@@ -7,7 +7,7 @@
 chain_partition_consistency(
   graph,
   method = c("leiden", "louvain"),
-  resolution = 1,
+  resolution = NULL,
   objective = c("cpm", "modularity"),
   seed = NULL
 )
@@ -17,7 +17,9 @@ chain_partition_consistency(
 
 \item{method}{Community detection method.}
 
-\item{resolution}{Resolution parameter.}
+\item{resolution}{Resolution parameter. \code{NULL} (default) selects 0.05 for
+CPM and 1.0 for modularity; see \code{\link[=detect_communities]{detect_communities()}} for why the
+default has to depend on the objective.}
 
 \item{objective}{Leiden objective.}
 

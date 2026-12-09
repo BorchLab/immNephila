@@ -1,3 +1,45 @@
+#' Message for a degenerate partition
+#'
+#' CPM joins two nodes linked by weight *w* only when *w > gamma*, and
+#' `build_network()` similarity weights lie in (0, 1], so any resolution at
+#' or above the largest edge weight returns one community per node. Verified
+#' on real data: 351,082 communities on a 351,082-node subgraph, and
+#' 1,813,695 on the 1,813,695-node pooled reference.
+#'
+#' One builder, so `detect_communities()` and `multires_paga_features()`
+#' cannot drift and cannot both warn for the same partition.
+#'
+#' @param k Communities found.
+#' @param n Nodes.
+#' @param resolution The resolution used.
+#' @param objective `"cpm"` or `"modularity"`.
+#' @param method Clustering method.
+#' @param weights Edge weights, or NULL.
+#' @param m Edge count.
+#' @return A character string.
+#' @noRd
+.degenerate_partition_msg <- function(k, n, resolution, objective, method,
+                                      weights, m) {
+  paste0(
+    "Resolution ", resolution, " gave a degenerate partition (", k,
+    " communities for ", n, " nodes).",
+    if (identical(objective, "cpm") && identical(method, "leiden") &&
+        k >= n && m > 0) {
+      paste0(" CPM resolutions at or above the largest edge weight (",
+             signif(if (is.null(weights)) 1 else max(weights), 3),
+             ") always give one community per node.")
+    }
+  )
+}
+
+
+#' Is a partition degenerate?
+#' @noRd
+.is_degenerate_partition <- function(k, n) {
+  k <= 1L || k >= n
+}
+
+
 #' Detect communities in a network
 #'
 #' Wrapper around Leiden/Louvain/walktrap community detection with
@@ -6,9 +48,16 @@
 #' @param graph An igraph object (typically from [build_network()]).
 #' @param method Community detection algorithm: `"leiden"` (default),
 #'   `"louvain"`, or `"walktrap"`.
-#' @param resolution Resolution parameter for Leiden/Louvain. Higher values
-#'   produce more communities. Typical ranges for TCR networks: Level 1
-#'   (0.01-0.1), Level 2 (0.5-2.0), Level 3 (5.0-20.0).
+#' @param resolution Resolution for Leiden/Louvain. Higher values produce
+#'   more communities. \strong{Its meaning depends on `objective`.} Under
+#'   `"cpm"` the useful range sits well below the largest edge weight: CPM
+#'   joins two nodes linked by weight *w* only when *w > resolution*, and
+#'   `build_network()` similarity weights lie in (0, 1], so any
+#'   `resolution >= max(E(graph)$weight)` returns one community per node.
+#'   Useful CPM values are roughly 0.01 to 0.5. The wider ranges that suit
+#'   modularity, 0.5 to 2.0 and above, are degenerate under CPM. `NULL`
+#'   (default) selects 0.05 for CPM and 1.0 for modularity. A degenerate
+#'   partition warns either way.
 #' @param objective Optimization objective for Leiden: `"cpm"` (Constant
 #'   Potts Model) or `"modularity"`. CPM has absolute density interpretation
 #'   and is better for cross-patient comparison.
@@ -29,11 +78,11 @@
 #' data(nephila_example)
 #' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 #' g <- build_network(sub, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
-#' comm <- detect_communities(g, resolution = 1.0)
+#' comm <- detect_communities(g, resolution = 0.05)
 #' comm
 detect_communities <- function(graph,
                                method = c("leiden", "louvain", "walktrap"),
-                               resolution = 1.0,
+                               resolution = NULL,
                                objective = c("cpm", "modularity"),
                                n_iterations = 10,
                                seed = NULL) {
@@ -42,6 +91,13 @@ detect_communities <- function(graph,
   }
   method <- match.arg(method)
   objective <- match.arg(objective)
+
+  # The default has to depend on the objective. 1.0 is the standard
+  # modularity resolution but is degenerate under CPM with similarity
+  # weights in (0, 1]; 0.05 is multires_paga_features()'s own first level.
+  if (is.null(resolution)) {
+    resolution <- if (objective == "cpm") 0.05 else 1.0
+  }
 
   if (!is.null(seed)) {
     if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
@@ -69,6 +125,14 @@ detect_communities <- function(graph,
 
   mem <- igraph::membership(comm)
   sizes <- table(mem)
+
+  k_found <- length(unique(mem))
+  if (.is_degenerate_partition(k_found, igraph::vcount(graph))) {
+    warning(.degenerate_partition_msg(
+      k_found, igraph::vcount(graph), resolution, objective, method,
+      igraph::E(graph)$weight, igraph::ecount(graph)
+    ), call. = FALSE)
+  }
   mod <- tryCatch(
     igraph::modularity(graph, mem),
     error = function(e) NA_real_
@@ -125,7 +189,7 @@ print.immNephila_communities <- function(x, ...) {
 #' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 #' g <- build_network(sub, threshold = 0.15, filter_v = FALSE,
 #'                    verbose = FALSE)
-#' comm <- detect_communities(g, resolution = 1.0)
+#' comm <- detect_communities(g, resolution = 0.05)
 #' seqs <- igraph::vertex_attr(g, "cdr3_aa")
 #' ref <- data.frame(
 #'     cdr3_aa = seqs[seq_len(min(10, length(seqs)))],

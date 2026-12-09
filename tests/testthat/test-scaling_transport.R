@@ -41,7 +41,11 @@ test_that("truncated cost matches on the bundled reference graph", {
   rg <- build_reference_graph(nephila_example, threshold = 0.15,
                               filter_v = FALSE, verbose = FALSE)
   full <- igraph::distances(rg, weights = 1 / igraph::E(rg)$weight)
-  tc <- compute_graph_distances(rg, max_dist = 3, sparse = TRUE)
+  # The bundled reference is subcritical (0.57% of pairs share a
+  # component), so the low-connectivity warning is expected.
+  expect_warning(tc <- compute_graph_distances(rg, max_dist = 3,
+                                               sparse = TRUE),
+                 "share a component")
   expect_equal(as.matrix(tc), pmin(full, 3), ignore_attr = TRUE)
   # Only a small share of the n^2 pairs is stored
   expect_lt(length(tc$D@x), 0.05 * igraph::vcount(rg)^2)
@@ -120,8 +124,10 @@ test_that("coarse cost lines up with community-level distributions", {
   rg <- build_reference_graph(nephila_example, threshold = 0.15,
                               filter_v = FALSE, verbose = FALSE)
   comm <- detect_communities(rg, resolution = 0.05, seed = 1)
-  cm <- compute_graph_distances(rg, coarse = TRUE,
-                                membership = comm$membership)
+  cm <- suppressWarnings(
+    compute_graph_distances(rg, coarse = TRUE,
+                            membership = comm$membership)
+  )
   s1 <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
   s2 <- nephila_example[nephila_example$sample_id == "patient_02_pre", ]
   d1 <- map_repertoire_distribution(s1, rg, membership = comm$membership)

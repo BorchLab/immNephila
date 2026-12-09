@@ -452,8 +452,10 @@ Do alpha-only and beta-only edges define similar community structure?
 runs Leiden clustering independently, and compares via adjusted Rand index.
 
 ```{r chain-consistency}
-cpc <- chain_partition_consistency(g_paired, 
-                                   resolution = 1.0)
+# Leave `resolution` at its default. This function uses the CPM objective,
+# under which a resolution at or above the largest edge weight returns one
+# community per node, so 1.0 would be degenerate on similarity weights.
+cpc <- chain_partition_consistency(g_paired)
 cat("ARI between alpha and beta communities:", cpc, "\n")
 ```
 

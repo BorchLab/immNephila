@@ -425,20 +425,13 @@ multires_paga_features <- function(graph,
     comm <- detect_communities(graph, method = method, resolution = res,
                                 objective = objective, seed = seed)
     k <- comm$n_communities
-    degenerate <- k <= 1L || k >= n
+    degenerate <- .is_degenerate_partition(k, n)
 
     if (degenerate) {
-      w <- igraph::E(graph)$weight
-      warning(
-        "Resolution ", res, " gave a degenerate partition (",
-        k, " communities for ", n, " nodes). Features set to NA.",
-        if (objective == "cpm" && method == "leiden" && k >= n && m > 0) {
-          paste0(" CPM resolutions at or above the largest edge weight (",
-                 signif(if (is.null(w)) 1 else max(w), 3),
-                 ") always give one community per node.")
-        },
-        call. = FALSE
-      )
+      # No warning here. detect_communities() has already warned with the
+      # diagnosis, via the shared .degenerate_partition_msg(), and the
+      # consequence is on the returned level as `$degenerate`. Warning twice
+      # per degenerate level is how a resolution sweep buries its own output.
       features <- stats::setNames(rep(NA_real_, length(feat_names)),
                                   feat_names)
       pg <- NULL
@@ -736,7 +729,9 @@ hierarchical_consistency <- function(...,
 #'
 #' @param graph igraph with \code{dominant_chain} edge attribute.
 #' @param method Community detection method.
-#' @param resolution Resolution parameter.
+#' @param resolution Resolution parameter. `NULL` (default) selects 0.05 for
+#'   CPM and 1.0 for modularity; see [detect_communities()] for why the
+#'   default has to depend on the objective.
 #' @param objective Leiden objective.
 #' @param seed Optional integer seed passed to [detect_communities()].
 #'
@@ -744,11 +739,14 @@ hierarchical_consistency <- function(...,
 #' @export
 chain_partition_consistency <- function(graph,
                                         method = c("leiden", "louvain"),
-                                        resolution = 1.0,
+                                        resolution = NULL,
                                         objective = c("cpm", "modularity"),
                                         seed = NULL) {
   method <- match.arg(method)
   objective <- match.arg(objective)
+  if (is.null(resolution)) {
+    resolution <- if (objective == "cpm") 0.05 else 1.0
+  }
 
   dominant_chain <- igraph::E(graph)$dominant_chain
   if (is.null(dominant_chain)) {
