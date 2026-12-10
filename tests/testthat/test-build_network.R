@@ -369,3 +369,140 @@ test_that(".resolve_immapex_params returns correct defaults", {
   expect_equal(r4$dist_type, "damerau")
   expect_equal(r4$normalize, "length")
 })
+
+
+# ---------------------------------------------------------------------------
+# 0.99.4: one endpoint contract, and the NA-weight bug it was hiding
+# ---------------------------------------------------------------------------
+
+test_that("build_edge_list returns integer endpoints on every path", {
+  seqs <- c("CASSLGQAYF", "CASSLGQAYW", "CASSLGQGYF",
+            "CASRLGQAYF", "CASSPGQAYF")
+  vg <- rep(c("TRBV20-1", "TRBV19"), length.out = length(seqs))
+
+  for (fv in c(TRUE, FALSE)) {
+    for (vgenes in list(NULL, vg)) {
+      for (rd in c(TRUE, FALSE)) {
+        el <- build_edge_list(seqs, v_genes = vgenes, filter_v = fv,
+                              threshold = 2, method = "levenshtein",
+                              return_distances = rd)
+        expect_true(is.integer(el$from))
+        expect_true(is.integer(el$to))
+        if (nrow(el) > 0) {
+          expect_true(all(el$from < el$to))
+          expect_true(all(el$from >= 1L & el$to <= length(seqs)))
+        }
+        # v_gene present only when V blocking actually happened
+        expect_equal("v_gene" %in% names(el), fv && !is.null(vgenes))
+        expect_equal("distance" %in% names(el), rd)
+      }
+    }
+  }
+})
+
+test_that("empty returns carry the same schema as populated ones", {
+  seqs <- c("AAAAAAAA", "CCCCCCCC")
+  vg <- c("TRBV20-1", "TRBV19")
+
+  # no edges at an impossible threshold
+  none <- build_edge_list(seqs, v_genes = vg, filter_v = FALSE,
+                          threshold = 0.001)
+  # zero-length input
+  zero <- build_edge_list(character(0), filter_v = FALSE)
+
+  expect_identical(names(none), names(zero))
+  expect_true(is.integer(none$from), is.integer(zero$from))
+  expect_equal(nrow(none), 0L)
+  expect_equal(nrow(zero), 0L)
+})
+
+test_that("weighted non-normalised metrics do not return NA weights", {
+  # Regression: on the ungrouped path endpoints were character, so
+  # nchar(sequences[edges$from]) was a name lookup into an unnamed vector
+  # and every weight came back NA. The graph then carried NA edge weights
+  # and compute_graph_distances() failed with an unrelated-looking message.
+  seqs <- c("CASSLGQAYF", "CASSLGQAYW", "CASSLGQGYF",
+            "CASRLGQAYF", "CASSPGQAYF")
+
+  for (m in c("levenshtein", "hamming", "damerau")) {
+    el <- build_edge_list(seqs, filter_v = FALSE, threshold = 2,
+                          method = m, weight_mode = "weighted")
+    expect_false(anyNA(el$weight), info = m)
+    expect_equal(
+      el$weight,
+      1 - el$distance / pmax(nchar(seqs[el$from]), nchar(seqs[el$to])),
+      info = m
+    )
+    expect_true(all(el$weight >= 0), info = m)
+  }
+})
+
+test_that("build_network does not produce NA edge weights", {
+  df <- data.frame(
+    cdr3_aa = c("CASSLGQAYF", "CASSLGQAYW", "CASSLGQGYF",
+                "CASRLGQAYF", "CASSPGQAYF"),
+    v_gene = "TRBV20-1",
+    count = 1
+  )
+  g <- build_network(df, filter_v = FALSE, weight_mode = "weighted",
+                     method = "levenshtein", threshold = 2, verbose = FALSE)
+  expect_false(anyNA(igraph::E(g)$weight))
+  expect_true(all(igraph::E(g)$weight > 0))
+  # the downstream failure this caused
+  expect_silent(compute_graph_distances(g))
+})
+
+
+# ---------------------------------------------------------------------------
+# 0.99.4: explicit blocking via block_by
+# ---------------------------------------------------------------------------
+
+test_that("block_by reproduces the v_genes blocking hack exactly", {
+  seqs <- c("CASSLGQAYF", "CASSLGQAYW", "CASSLGQAY", "CASSLGQAYFF",
+            "CASRLGQAYF")
+  len <- nchar(seqs)
+
+  # Passing a non-V vector as `v_genes` blocked by that vector, undocumented.
+  # `block_by` is the same partition named for what it does.
+  hack <- build_edge_list(seqs, v_genes = as.character(len), filter_v = TRUE,
+                          threshold = 0.2)
+  blk <- build_edge_list(seqs, block_by = len, threshold = 0.2)
+
+  expect_equal(hack[order(from, to), list(from, to)],
+               blk[order(from, to), list(from, to)])
+  # and the labelling column says `block`, not `v_gene`
+  expect_true("block" %in% names(blk))
+  expect_false("v_gene" %in% names(blk))
+  expect_true(is.integer(blk$from) && is.integer(blk$to))
+})
+
+test_that("a list of block_by vectors unions the passes", {
+  seqs <- c("CASSLGQAY", "CASSLGQAYF", "CASSLGQAYW", "CASSLGQAYFF")
+  len <- nchar(seqs)
+
+  exact <- build_edge_list(seqs, block_by = len, threshold = 0.2)
+  # len and len - 1L give the SAME partition: a constant shift is not a band.
+  shifted <- build_edge_list(seqs, block_by = list(len, len - 1L),
+                             threshold = 0.2)
+  expect_equal(nrow(shifted), nrow(exact))
+
+  # The halving pair is a real band: it admits one indel.
+  band <- build_edge_list(seqs,
+                          block_by = list(len %/% 2L, (len + 1L) %/% 2L),
+                          threshold = 0.2)
+  expect_gt(nrow(band), nrow(exact))
+  expect_equal(anyDuplicated(band[, list(from, to)]), 0L)
+  expect_true(all(band$from < band$to))
+
+  # It covers every pair whose lengths differ by at most 1, and no more.
+  unblocked <- build_edge_list(seqs, filter_v = FALSE, threshold = 0.2)
+  near <- unblocked[abs(nchar(seqs[from]) - nchar(seqs[to])) <= 1]
+  expect_equal(nrow(band), nrow(near))
+})
+
+test_that("block_by validates its length", {
+  seqs <- c("CASSLGQAYF", "CASSLGQAYW", "CASSLGQAY")
+  expect_error(build_edge_list(seqs, block_by = 1:2), "one entry per sequence")
+  expect_error(build_edge_list(seqs, block_by = list(nchar(seqs), 1:2)),
+               "element 2")
+})

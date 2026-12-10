@@ -11,8 +11,10 @@ depth_sensitivity(
   depths = NULL,
   reps = 5,
   method = c("sinkhorn", "exact"),
-  epsilon = 0.01,
+  epsilon = NULL,
   debias = TRUE,
+  max_iter = 5000,
+  tol = 1e-06,
   chains = "TRB",
   seq_col = "cdr3_aa",
   v_col = "v_gene",
@@ -38,6 +40,8 @@ ladder spanning 10–90\% of the full matched depth is generated.}
 \item{method, epsilon, debias}{Passed to \code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}. Debiased
 Sinkhorn divergence is used by default so the curve reflects geometry, not
 entropic bias.}
+
+\item{max_iter, tol}{Passed to \code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}.}
 
 \item{chains, seq_col, v_col, count_col}{Column / chain selectors passed to
 \code{\link[=map_repertoire_distribution]{map_repertoire_distribution()}}.}
@@ -67,7 +71,7 @@ curve means depth is a confounder and rarefaction (see
 data(nephila_example)
 rg <- build_reference_graph(nephila_example, threshold = 0.15,
                             filter_v = FALSE, verbose = FALSE)
-cm <- compute_graph_distances(rg, sparse = FALSE)
+cm <- compute_graph_distances(rg)
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 ds <- depth_sensitivity(sub, rg, cm, reps = 3, count_col = "count",
                         epsilon = 0.1, seed = 1)

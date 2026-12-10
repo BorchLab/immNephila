@@ -2,6 +2,8 @@
 "_PACKAGE"
 
 ## usethis namespace: start
+#' @useDynLib immNephila, .registration = TRUE
+#' @importFrom Rcpp sourceCpp
 #' @importFrom data.table data.table as.data.table setDT := .N .SD
 #' @importFrom Matrix Matrix sparseMatrix
 #' @importFrom igraph graph_from_data_frame make_empty_graph V V<- E E<-

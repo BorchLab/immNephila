@@ -204,3 +204,67 @@ test_that("public_hubs errors on non-numeric min_degree", {
   expect_error(public_hubs(g, min_degree = "high"),
                "must be a single numeric value")
 })
+
+
+# --------------------------------------------------------------------------
+# Unimplemented options fail loudly; centrality scales with a cutoff
+# --------------------------------------------------------------------------
+
+test_that("compare_networks errors on the unimplemented permutation test", {
+  g1 <- igraph::make_graph("Zachary")
+  g2 <- igraph::make_ring(20)
+  expect_error(compare_networks(g1, g2, metrics = "basic",
+                                test = "permutation"),
+               "not implemented")
+  expect_error(compare_networks(g1, g2, metrics = "basic", n_perm = 100),
+               "not implemented")
+  expect_no_error(compare_networks(g1, g2, metrics = "basic"))
+})
+
+test_that("compare_networks forwards community arguments", {
+  g1 <- igraph::make_graph("Zachary")
+  g2 <- igraph::make_ring(20)
+  lo <- compare_networks(g1, g2, metrics = "community",
+                         community_method = "louvain", resolution = 0.2)
+  hi <- compare_networks(g1, g2, metrics = "community",
+                         community_method = "louvain", resolution = 3)
+  expect_true(all(hi$n_communities >= lo$n_communities))
+  expect_true(any(hi$n_communities > lo$n_communities))
+})
+
+test_that("centrality is exact by default on small graphs and records it", {
+  g <- igraph::make_graph("Zachary")
+  s <- summarize_network(g, metrics = "centrality")
+  expect_true(is.na(s$centrality$cutoff))
+  expect_equal(s$centrality$mean_betweenness,
+               mean(igraph::betweenness(g, normalized = TRUE)))
+})
+
+test_that("centrality switches to a recorded cutoff above the size limit", {
+  g <- igraph::make_graph("Zachary")
+  withr::local_options(immNephila.exact_centrality_nodes = 10)
+  expect_message(s <- summarize_network(g, metrics = "centrality"),
+                 "at most 2 hops")
+  expect_equal(s$centrality$cutoff, 2)
+  expect_equal(s$centrality$mean_betweenness,
+               mean(igraph::betweenness(g, normalized = TRUE, cutoff = 2)))
+
+  # Explicit choices are silent
+  expect_no_message(
+    s_exact <- summarize_network(g, metrics = "centrality",
+                                 centrality_cutoff = -1)
+  )
+  expect_true(is.na(s_exact$centrality$cutoff))
+  expect_error(summarize_network(g, metrics = "centrality",
+                                 centrality_cutoff = 0),
+               "centrality_cutoff")
+})
+
+test_that("public_hubs records the betweenness cutoff", {
+  g <- igraph::make_graph("Zachary")
+  h <- public_hubs(g, min_degree = 5)
+  expect_true(is.na(attr(h, "centrality_cutoff")))
+  h2 <- public_hubs(g, min_degree = 5, centrality_cutoff = 2)
+  expect_equal(attr(h2, "centrality_cutoff"), 2)
+  expect_equal(nrow(h), nrow(h2))
+})

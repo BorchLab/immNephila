@@ -192,9 +192,10 @@ test_that("multires_paga_features returns correct structure", {
 
 test_that("multires_paga_features each level has features vector", {
   g <- make_zachary()
-  mr <- multires_paga_features(g, resolutions = c(0.1, 1.0),
-                                method = "leiden", objective = "cpm",
-                                )
+  mr <- suppressWarnings(
+    multires_paga_features(g, resolutions = c(0.1, 1.0),
+                           method = "leiden", objective = "cpm")
+  )
 
   feats <- mr[["resolution_0.1"]]$features
   expect_true(is.numeric(feats))
@@ -206,9 +207,10 @@ test_that("multires_paga_features each level has features vector", {
 
 test_that("multires_paga_features hierarchical consistency is matrix for >2 resolutions", {
   g <- make_zachary()
-  mr <- multires_paga_features(g, resolutions = c(0.01, 0.1, 1.0),
-                                method = "leiden", objective = "cpm",
-                                )
+  mr <- suppressWarnings(
+    multires_paga_features(g, resolutions = c(0.01, 0.1, 1.0),
+                           method = "leiden", objective = "cpm")
+  )
 
   hc <- mr$hierarchical_consistency
   expect_true(is.matrix(hc))
@@ -220,9 +222,10 @@ test_that("multires_paga_features hierarchical consistency is matrix for >2 reso
 
 test_that("multires_paga_features hierarchical consistency is scalar for 2 resolutions", {
   g <- make_zachary()
-  mr <- multires_paga_features(g, resolutions = c(0.05, 5.0),
-                                method = "leiden", objective = "cpm",
-                                )
+  mr <- suppressWarnings(
+    multires_paga_features(g, resolutions = c(0.05, 5.0),
+                           method = "leiden", objective = "cpm")
+  )
 
   hc <- mr$hierarchical_consistency
   expect_true(is.numeric(hc))
@@ -232,9 +235,10 @@ test_that("multires_paga_features hierarchical consistency is scalar for 2 resol
 
 test_that("print.immNephila_multires produces output", {
   g <- make_zachary()
-  mr <- multires_paga_features(g, resolutions = c(0.1, 1.0),
-                                method = "leiden", objective = "cpm",
-                                )
+  mr <- suppressWarnings(
+    multires_paga_features(g, resolutions = c(0.1, 1.0),
+                           method = "leiden", objective = "cpm")
+  )
 
   expect_output(print(mr), "Multi-Resolution PAGA")
 })
@@ -307,4 +311,170 @@ test_that("hierarchical_consistency memberships= list interface works", {
   expect_true(is.numeric(val))
   expect_true(length(val) == 1)
   expect_true(val >= 0 && val <= 1)
+})
+
+# --------------------------------------------------------------------------
+# Sparse aggregation: equivalence with a naive dense reference
+# --------------------------------------------------------------------------
+
+# Dense reference for the observed/expected ratio under the Erdos-Renyi null,
+# written as plain loops over edges and community pairs.
+naive_paga_er <- function(g, membership) {
+  ids <- sort(unique(membership))
+  k <- length(ids)
+  cm <- match(membership, ids)
+  el <- igraph::as_edgelist(g, names = FALSE)
+  w <- igraph::E(g)$weight
+  if (is.null(w)) w <- rep(1, nrow(el))
+  obs <- matrix(0, k, k)
+  for (e in seq_len(nrow(el))) {
+    a <- cm[el[e, 1]]
+    b <- cm[el[e, 2]]
+    obs[a, b] <- obs[a, b] + w[e]
+    if (a != b) obs[b, a] <- obs[b, a] + w[e]
+  }
+  n <- igraph::vcount(g)
+  dens <- sum(w) / choose(n, 2)
+  sz <- tabulate(cm, k)
+  expd <- outer(sz, sz) * dens
+  diag(expd) <- sz * (sz - 1) / 2 * dens
+  obs / pmax(expd, 1e-10)
+}
+
+test_that("paga_connectivity matches a naive dense reference", {
+  g <- make_zachary()
+  set.seed(11)
+  mem <- sample(1:6, igraph::vcount(g), replace = TRUE)
+  pc <- paga_connectivity(g, mem)
+  expect_equal(unclass(pc), naive_paga_er(g, mem), ignore_attr = TRUE)
+
+  # Weighted graph: observed and expected are both in weight units
+  set.seed(12)
+  igraph::E(g)$weight <- runif(igraph::ecount(g), 0.2, 1)
+  pcw <- paga_connectivity(g, mem)
+  expect_equal(unclass(pcw), naive_paga_er(g, mem), ignore_attr = TRUE)
+})
+
+test_that("paga_connectivity sparse = TRUE equals the dense result", {
+  g <- make_zachary()
+  set.seed(13)
+  mem <- sample(1:6, igraph::vcount(g), replace = TRUE)
+  for (em in c("erdos_renyi", "configuration")) {
+    dense <- paga_connectivity(g, mem, expected_model = em)
+    sp <- paga_connectivity(g, mem, expected_model = em, sparse = TRUE)
+    expect_true(inherits(sp, "Matrix"))
+    expect_equal(as.matrix(sp), unclass(dense), ignore_attr = TRUE)
+  }
+})
+
+test_that("paga_connectivity refuses a dense result above the memory limit", {
+  g <- make_zachary()
+  mem <- seq_len(igraph::vcount(g))
+  withr::local_options(immNephila.max_dense_gb = 1e-9)
+  expect_error(paga_connectivity(g, mem), "sparse = TRUE")
+  expect_no_error(paga_connectivity(g, mem, sparse = TRUE))
+})
+
+test_that("build_paga_graph agrees between sparse path and dense connectivity", {
+  g <- make_zachary()
+  set.seed(14)
+  mem <- sample(1:6, igraph::vcount(g), replace = TRUE)
+  conn <- paga_connectivity(g, mem)
+  for (th in c(0.5, 1, 2)) {
+    a <- build_paga_graph(g, mem, threshold = th)
+    b <- build_paga_graph(g, mem, connectivity = conn, threshold = th)
+    expect_equal(igraph::as_data_frame(a), igraph::as_data_frame(b))
+    expect_equal(igraph::ecount(a), sum(conn[upper.tri(conn)] >= th))
+  }
+})
+
+test_that("build_paga_graph node_sizes is deprecated", {
+  g <- make_zachary()
+  mem <- rep(1:2, each = 17)
+  expect_warning(build_paga_graph(g, mem, node_sizes = TRUE), "deprecated")
+})
+
+test_that("partition metrics match dense contingency-table formulas", {
+  set.seed(15)
+  m1 <- sample(1:12, 400, replace = TRUE)
+  m2 <- sample(1:7, 400, replace = TRUE)
+  tab <- table(m1, m2)
+  n <- sum(tab)
+  p <- tab / n
+  pi <- rowSums(p)
+  pj <- colSums(p)
+  nz <- p > 0
+  mi <- sum(p[nz] * log2(p[nz] / outer(pi, pj)[nz]))
+  h1 <- -sum(pi * log2(pi))
+  h2 <- -sum(pj * log2(pj))
+  ari_ref <- {
+    a <- sum(choose(tab, 2))
+    b <- sum(choose(rowSums(tab), 2))
+    cc <- sum(choose(colSums(tab), 2))
+    e <- b * cc / choose(n, 2)
+    (a - e) / ((b + cc) / 2 - e)
+  }
+  expect_equal(hierarchical_consistency(m1, m2, method = "ari"), ari_ref)
+  expect_equal(hierarchical_consistency(m1, m2, method = "nmi"),
+               2 * mi / (h1 + h2))
+  # VI = H1 + H2 - 2 * MI
+  expect_equal(hierarchical_consistency(m1, m2, method = "vi"),
+               h1 + h2 - 2 * mi)
+})
+
+# --------------------------------------------------------------------------
+# Degenerate levels, fixed-length output, seeding
+# --------------------------------------------------------------------------
+
+test_that("default resolution grid excludes the degenerate CPM level", {
+  expect_equal(eval(formals(multires_paga_features)$resolutions), c(0.05, 0.5))
+})
+
+test_that("a degenerate level gives NA features and no PAGA graph", {
+  g <- make_zachary()
+  expect_warning(
+    mr <- multires_paga_features(g, resolutions = c(0.05, 5.0), seed = 1),
+    "degenerate partition"
+  )
+  lvl <- mr[["resolution_5"]]
+  expect_true(lvl$degenerate)
+  expect_null(lvl$paga_graph)
+  expect_true(all(is.na(lvl$features)))
+  expect_equal(lvl$communities$n_communities, igraph::vcount(g))
+  expect_equal(names(lvl$features), names(mr[["resolution_0.05"]]$features))
+  expect_false(mr[["resolution_0.05"]]$degenerate)
+  expect_false(anyNA(mr[["resolution_0.05"]]$features))
+})
+
+test_that("features_only returns a flat vector whose length ignores graph size", {
+  g_small <- make_zachary()
+  set.seed(16)
+  g_big <- igraph::sample_gnp(400, 0.03)
+  res <- c(0.05, 0.1, 0.2)
+  f_small <- multires_paga_features(g_small, resolutions = res,
+                                    features_only = TRUE, seed = 1)
+  f_big <- multires_paga_features(g_big, resolutions = res,
+                                  features_only = TRUE, seed = 1)
+
+  expect_true(is.numeric(f_small))
+  expect_null(dim(f_small))
+  # 12 per resolution, plus ARI and NMI for each of choose(3, 2) pairs
+  expect_length(f_small, 3 * 12 + 2 * 3)
+  expect_equal(names(f_small), names(f_big))
+  expect_true(all(c("res0.05_n_communities", "ari_0.05_0.1",
+                    "nmi_0.1_0.2") %in% names(f_small)))
+
+  full <- multires_paga_features(g_small, resolutions = res, seed = 1)
+  expect_equal(unname(f_small[["res0.05_paga_density"]]),
+               unname(full[["resolution_0.05"]]$features[["paga_density"]]))
+  expect_equal(unname(f_small[["ari_0.05_0.2"]]),
+               full$hierarchical_consistency[1, 3])
+})
+
+test_that("multires_paga_features is reproducible with a seed", {
+  set.seed(17)
+  g <- igraph::sample_gnp(300, 0.03)
+  a <- multires_paga_features(g, features_only = TRUE, seed = 42)
+  b <- multires_paga_features(g, features_only = TRUE, seed = 42)
+  expect_identical(a, b)
 })

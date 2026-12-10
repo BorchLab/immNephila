@@ -9,7 +9,8 @@ summarize_network(
   metrics = c("basic", "degree", "clustering", "centrality", "community"),
   community_method = c("leiden", "louvain", "walktrap"),
   resolution = 1,
-  normalize_by_size = TRUE
+  normalize_by_size = TRUE,
+  centrality_cutoff = NULL
 )
 }
 \arguments{
@@ -25,10 +26,38 @@ metrics: \code{"leiden"}, \code{"louvain"}, or \code{"walktrap"}.}
 
 \item{normalize_by_size}{Logical. If TRUE, normalize metrics by
 network size (log(n_nodes) correction).}
+
+\item{centrality_cutoff}{Maximum path length counted by betweenness and
+closeness. Exact betweenness costs O(nm), which is out of reach for
+large graphs. \code{NULL} (default) is exact for graphs of up to
+\code{getOption("immNephila.exact_centrality_nodes", 10000)} nodes and uses a
+cutoff of 2 above that, with a message. The cost grows with the number
+of nodes within the cutoff, so 3 hops can be ten times slower than 2 on
+densely clustered graphs. Pass \code{-1} to force the exact
+calculation or a positive number to set the cutoff. The cutoff used is
+returned as \code{centrality$cutoff} (\code{NA} when exact). Path length counts
+hops. Edge weights are similarities, not lengths, so betweenness and
+closeness ignore them.}
 }
 \value{
 A named list of class \code{"immNephila_summary"} with metric
 categories as elements.
+
+Two fields in \code{basic} exist for blocked graphs, where
+\code{filter_v = TRUE} makes the graph a disjoint union of per-V blocks and no
+edge can cross a block. \code{largest_block_fraction} is the combinatorial
+ceiling on \code{largest_component_fraction}, because no component can be
+bigger than the block holding it; on the pooled reference that ceiling
+was 8.21\%, so a gate demanding more than 0.5 could never be met whatever
+the threshold. \code{block_largest_component_fraction} is the size-weighted
+mean, over blocks, of each block's largest-component share, which is the
+connectivity question the global figure cannot answer. Both are
+\code{NA_real_} when the graph carries no block attribute.
+
+In \code{clustering}, \code{clustering_coefficient} is an alias of
+\code{global_transitivity}: both are
+\code{igraph::transitivity(graph, type = "global")}. The alias is deprecated
+and will be removed; read \code{global_transitivity}.
 }
 \description{
 Compute comprehensive topological summary statistics from an immNephila

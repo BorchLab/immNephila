@@ -14,20 +14,47 @@
 #'   subsample more reads than were observed).
 #' @param seed Optional integer seed for reproducibility. When supplied, the
 #'   RNG state is saved and restored so the global stream is left untouched.
+#'   One seed covers every draw when `reps > 1`.
+#' @param reps Number of independent draws. `1` (default) returns a vector,
+#'   as before. Above 1 it returns a matrix with one draw per column.
 #'
-#' @return An integer vector the same length as `counts`, summing to `depth`,
-#'   with each element no greater than the corresponding input count.
+#' @return With `reps = 1`, an integer vector the same length as `counts`,
+#'   summing to `depth`, with each element no greater than the corresponding
+#'   input count. With `reps > 1`, a `length(counts)` by `reps` integer
+#'   matrix whose columns each have those properties.
+#'
+#' @section Averaging draws:
+#' The draws are returned rather than averaged on purpose. Averaging counts
+#' before a distance is taken is not the same estimator as averaging the
+#' distances: the averaged occupancy is denser than any single draw, which
+#' shortens every transport distance, so two arms built with different
+#' numbers of draws are not comparable. `rowMeans()` of this matrix is the
+#' estimator [map_repertoire_distribution()] uses for `rarefy_reps`; averaging
+#' the distances computed from each column separately is usually what is
+#' wanted instead, and is how [depth_sensitivity()] is built.
+#'
+#' @seealso [depth_sensitivity()], [map_repertoire_distribution()]
 #' @export
 #'
 #' @examples
 #' rarefy_counts(c(50, 30, 20, 0, 5), depth = 40, seed = 1)
-rarefy_counts <- function(counts, depth, seed = NULL) {
+#'
+#' # Twenty draws, one per column, to average distances rather than counts
+#' draws <- rarefy_counts(c(50, 30, 20, 0, 5), depth = 40, reps = 20, seed = 1)
+#' dim(draws)
+#' unique(colSums(draws))
+rarefy_counts <- function(counts, depth, seed = NULL, reps = 1L) {
   if (!is.numeric(counts)) {
     stop("`counts` must be numeric.", call. = FALSE)
   }
   if (any(counts < 0, na.rm = TRUE)) {
     stop("`counts` must be non-negative.", call. = FALSE)
   }
+  if (!is.numeric(reps) || length(reps) != 1 || reps < 1) {
+    stop("`reps` must be a single positive integer.", call. = FALSE)
+  }
+  reps <- as.integer(reps)
+
   counts <- as.integer(round(counts))
   total <- sum(counts)
 
@@ -36,7 +63,8 @@ rarefy_counts <- function(counts, depth, seed = NULL) {
          total, ").", call. = FALSE)
   }
   if (depth == total) {
-    return(counts)
+    return(if (reps == 1L) counts
+           else matrix(counts, nrow = length(counts), ncol = reps))
   }
 
   if (!is.null(seed)) {
@@ -52,19 +80,24 @@ rarefy_counts <- function(counts, depth, seed = NULL) {
 
   # Multivariate hypergeometric via sequential binomial draws over the
   # remaining pool. Avoids materialising a length-`total` pool vector.
-  out <- integer(length(counts))
-  remaining_pool <- total
-  remaining_draw <- depth
-  for (i in seq_along(counts)) {
-    if (remaining_draw <= 0L || remaining_pool <= 0L) break
-    drawn <- stats::rhyper(nn = 1, m = counts[i],
-                           n = remaining_pool - counts[i],
-                           k = remaining_draw)
-    out[i] <- drawn
-    remaining_pool <- remaining_pool - counts[i]
-    remaining_draw <- remaining_draw - drawn
+  one_draw <- function() {
+    out <- integer(length(counts))
+    remaining_pool <- total
+    remaining_draw <- depth
+    for (i in seq_along(counts)) {
+      if (remaining_draw <= 0L || remaining_pool <= 0L) break
+      drawn <- stats::rhyper(nn = 1, m = counts[i],
+                             n = remaining_pool - counts[i],
+                             k = remaining_draw)
+      out[i] <- drawn
+      remaining_pool <- remaining_pool - counts[i]
+      remaining_draw <- remaining_draw - drawn
+    }
+    out
   }
-  out
+
+  if (reps == 1L) return(one_draw())
+  vapply(seq_len(reps), function(i) one_draw(), integer(length(counts)))
 }
 
 
@@ -87,6 +120,7 @@ rarefy_counts <- function(counts, depth, seed = NULL) {
 #' @param depths Integer vector of target depths. If `NULL`, an eight-point
 #'   ladder spanning 10–90% of the full matched depth is generated.
 #' @param reps Number of rarefaction draws per depth (default 5).
+#' @param max_iter,tol Passed to [repertoire_wasserstein()].
 #' @param method,epsilon,debias Passed to [repertoire_wasserstein()]. Debiased
 #'   Sinkhorn divergence is used by default so the curve reflects geometry, not
 #'   entropic bias.
@@ -106,7 +140,7 @@ rarefy_counts <- function(counts, depth, seed = NULL) {
 #' data(nephila_example)
 #' rg <- build_reference_graph(nephila_example, threshold = 0.15,
 #'                             filter_v = FALSE, verbose = FALSE)
-#' cm <- compute_graph_distances(rg, sparse = FALSE)
+#' cm <- compute_graph_distances(rg)
 #' sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 #' ds <- depth_sensitivity(sub, rg, cm, reps = 3, count_col = "count",
 #'                         epsilon = 0.1, seed = 1)
@@ -117,8 +151,10 @@ depth_sensitivity <- function(patient_data,
                               depths = NULL,
                               reps = 5,
                               method = c("sinkhorn", "exact"),
-                              epsilon = 0.01,
+                              epsilon = NULL,
                               debias = TRUE,
+                              max_iter = 5000,
+                              tol = 1e-6,
                               chains = "TRB",
                               seq_col = "cdr3_aa",
                               v_col = "v_gene",
@@ -159,6 +195,12 @@ depth_sensitivity <- function(patient_data,
     set.seed(seed)
   }
 
+  # Build the kernel once: every rarefied solve reuses it
+  if (method == "sinkhorn") {
+    cost_matrix <- .as_ot_kernel(cost_matrix, epsilon)
+    epsilon <- cost_matrix$epsilon
+  }
+
   grid <- expand.grid(rep = seq_len(reps), depth = depths,
                       KEEP.OUT.ATTRS = FALSE)
   grid$distance <- vapply(seq_len(nrow(grid)), function(k) {
@@ -166,7 +208,8 @@ depth_sensitivity <- function(patient_data,
                      c(map_args, list(rarefy_to = grid$depth[k],
                                       rarefy_reps = 1, seed = NULL)))
     repertoire_wasserstein(d_sub, d_full, cost_matrix, method = method,
-                           epsilon = epsilon, debias = debias)$distance
+                           epsilon = epsilon, debias = debias,
+                           max_iter = max_iter, tol = tol)$distance
   }, numeric(1))
 
   out <- grid[, c("depth", "rep", "distance")]

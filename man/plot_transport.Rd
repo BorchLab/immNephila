@@ -12,7 +12,8 @@ plot_transport(
   top_flows = 20,
   min_flow = NULL,
   layout = "fr",
-  title = NULL
+  title = NULL,
+  max_nodes = 5000
 )
 }
 \arguments{
@@ -31,6 +32,9 @@ plot_transport(
 \item{layout}{Graph layout algorithm.}
 
 \item{title}{Plot title.}
+
+\item{max_nodes}{Largest graph to lay out. Above it, part of the largest
+component is drawn, with a warning.}
 }
 \value{
 A ggraph object.
@@ -42,11 +46,11 @@ Visualize the optimal transport coupling on the network or PAGA graph.
 data(nephila_example)
 rg <- build_reference_graph(nephila_example, threshold = 0.15,
                             filter_v = FALSE, verbose = FALSE)
-cm <- compute_graph_distances(rg, sparse = FALSE)
+cm <- compute_graph_distances(rg)
 pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 post <- nephila_example[nephila_example$sample_id == "patient_01_post", ]
 d_pre <- map_repertoire_distribution(pre, rg)
 d_post <- map_repertoire_distribution(post, rg)
-lt <- longitudinal_transport(d_pre, d_post, cm)
+lt <- longitudinal_transport(d_pre, d_post, cm, epsilon = 0.5)
 \donttest{plot_transport(lt, ref_graph = rg)}
 }

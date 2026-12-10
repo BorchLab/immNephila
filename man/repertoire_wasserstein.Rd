@@ -9,43 +9,86 @@ repertoire_wasserstein(
   dist_b,
   cost_matrix,
   method = c("sinkhorn", "exact"),
-  epsilon = 0.01,
-  max_iter = 1000,
+  epsilon = NULL,
+  max_iter = 5000,
   return_plan = FALSE,
-  debias = FALSE
+  debias = TRUE,
+  tol = 1e-06
 )
 }
 \arguments{
 \item{dist_a, dist_b}{Probability distributions from
 \code{\link[=map_repertoire_distribution]{map_repertoire_distribution()}}.}
 
-\item{cost_matrix}{Transport cost matrix from \code{\link[=compute_graph_distances]{compute_graph_distances()}}.}
+\item{cost_matrix}{Transport cost from \code{\link[=compute_graph_distances]{compute_graph_distances()}}: a
+dense matrix or a truncated sparse cost.}
 
-\item{method}{\code{"sinkhorn"} (fast approximation) or \code{"exact"}.}
+\item{method}{\code{"sinkhorn"} (fast approximation) or \code{"exact"}. \code{"exact"}
+needs a dense cost.}
 
-\item{epsilon}{Entropic regularization for Sinkhorn.}
+\item{epsilon}{Entropic regularization for Sinkhorn, in cost units. NULL
+picks 5 percent of the median cost. See "Choosing epsilon".}
 
 \item{max_iter}{Maximum Sinkhorn iterations.}
 
-\item{return_plan}{If TRUE, return optimal coupling matrix.}
+\item{return_plan}{If TRUE, return the optimal coupling. For a truncated
+cost this is an \code{"immNephila_sparse_plan"} that stores near-pair flows
+and keeps far flows in factored form.}
 
-\item{debias}{If TRUE (Sinkhorn only), return the entropic
-\emph{Sinkhorn divergence}
-\eqn{S = \mathrm{OT}_\varepsilon(a, b) -
-  \tfrac{1}{2}\mathrm{OT}_\varepsilon(a, a) -
-  \tfrac{1}{2}\mathrm{OT}_\varepsilon(b, b)} instead of the raw entropic
-cost. This removes the entropic bias (raw Sinkhorn gives
-\eqn{\mathrm{OT}_\varepsilon(a, a) \neq 0}, with the bias growing with
-marginal entropy and therefore correlating with repertoire depth).
-The divergence satisfies \eqn{S(a, a) = 0} and \eqn{S \geq 0}. Ignored
+\item{debias}{If TRUE (default, Sinkhorn only), return the Sinkhorn
+divergence. The raw entropic cost has
+\eqn{\mathrm{OT}_\varepsilon(a, a) \neq 0}, and that bias grows with
+marginal entropy and therefore correlates with repertoire depth. Ignored
 for \code{method = "exact"} (already unbiased).}
+
+\item{tol}{Convergence tolerance on the L1 error of the marginals.}
 }
 \value{
-A list with \code{distance} and optionally \code{plan}.
+A list with \code{distance}, \code{transport_cost}, \code{converged},
+\code{iterations}, \code{epsilon} (the value used) and optionally \code{plan}.
 }
 \description{
 Compute Wasserstein distance between two repertoire distributions
 }
+\section{What \code{distance} is}{
+
+The Sinkhorn solver finds the coupling \eqn{P = \mathrm{diag}(u) K
+\mathrm{diag}(v)} with \eqn{K = \exp(-C/\varepsilon)}. Two numbers come
+out of it.
+\itemize{
+\item \code{transport_cost} is \eqn{\langle P, C \rangle}, the cost of moving mass
+under that coupling.
+\item The entropic objective is \eqn{\mathrm{OT}_\varepsilon(a, b) =
+  \langle P, C \rangle + \varepsilon\,\mathrm{KL}(P \,\|\, a \otimes b)
+  = \langle a, f \rangle + \langle b, g \rangle} with potentials
+\eqn{f = -\varepsilon \log(Kv)} and \eqn{g = -\varepsilon \log(K^\top u)}.
+}
+
+With \code{debias = TRUE}, \code{distance} is the Sinkhorn divergence
+\eqn{S = \mathrm{OT}_\varepsilon(a, b) - \tfrac{1}{2}
+\mathrm{OT}_\varepsilon(a, a) - \tfrac{1}{2}\mathrm{OT}_\varepsilon(b, b)}
+built from the entropic objective. That is the quantity for which
+\eqn{S(a, a) = 0} and \eqn{S \geq 0} hold (for a positive definite
+kernel). Subtracting self terms from \eqn{\langle P, C \rangle} instead
+has no such guarantee. A negative divergence is reported with a warning,
+never clamped silently. With \code{debias = FALSE}, \code{distance} equals
+\code{transport_cost}.
+}
+
+\section{Choosing epsilon}{
+
+\code{epsilon} is in the units of the cost, and only its ratio to the cost
+matters. The default \code{NULL} sets it to 5 percent of the median positive
+cost (5 percent of \code{max_dist} for a truncated cost), which converges in a
+few hundred iterations. The value used is returned as \code{epsilon}. Distances
+are only comparable at the same \code{epsilon}, so within one cohort either use
+one shared cost or pass a number. A very small \code{epsilon} approaches
+unregularised transport and needs thousands of iterations, and once
+\code{max(cost) / epsilon} passes about 700 the kernel
+\eqn{\exp(-C/\varepsilon)} underflows to zero. That case is an error, not
+a silent cap. Always check \code{converged}.
+}
+
 \examples{
 data(nephila_example)
 rg <- build_reference_graph(nephila_example, threshold = 0.15,
@@ -54,7 +97,7 @@ s1 <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 s2 <- nephila_example[nephila_example$sample_id == "patient_02_pre", ]
 d1 <- map_repertoire_distribution(s1, rg)
 d2 <- map_repertoire_distribution(s2, rg)
-cm <- compute_graph_distances(rg, sparse = FALSE)
-res <- repertoire_wasserstein(d1, d2, cm)
+cm <- compute_graph_distances(rg)
+res <- repertoire_wasserstein(d1, d2, cm, epsilon = 0.5)
 res$distance
 }

@@ -9,30 +9,48 @@ longitudinal_transport(
   post_dist,
   cost_matrix,
   method = c("sinkhorn", "exact"),
-  epsilon = 0.01,
-  debias = FALSE,
+  epsilon = NULL,
+  debias = TRUE,
   decompose = TRUE,
-  short_range_threshold = NULL
+  short_range_threshold = NULL,
+  max_iter = 5000,
+  tol = 1e-06
 )
 }
 \arguments{
 \item{pre_dist, post_dist}{Probability distributions at two timepoints.}
 
-\item{cost_matrix}{Transport cost matrix.}
+\item{cost_matrix}{Transport cost: a dense matrix or a truncated sparse
+cost from \code{\link[=compute_graph_distances]{compute_graph_distances()}}.}
 
 \item{method}{OT method.}
 
-\item{epsilon}{Sinkhorn regularization.}
+\item{epsilon}{Sinkhorn regularization, in cost units. NULL picks 5
+percent of the median cost. See \code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}.}
 
-\item{debias}{If TRUE (Sinkhorn only), report the debiased Sinkhorn
-divergence as \code{total_cost} (see \code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}). The plan
-and its persistent/short/long-range decomposition are taken from the
-pre-post coupling and are unaffected.}
+\item{debias}{If TRUE (default, Sinkhorn only), report the debiased
+Sinkhorn divergence as \code{total_cost} (see \code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}).
+The plan and its persistent/short/long-range decomposition are taken
+from the pre-post coupling and are unaffected. The cost of that coupling
+is always returned as \code{transport_cost}.}
 
-\item{decompose}{If TRUE, decompose transport into components.}
+\item{decompose}{If TRUE, decompose transport into persistent,
+short-range and long-range components. The split is descriptive and
+needs a between-sample control to be interpretable. Measured on a real
+longitudinal cohort: the short-range component, which is the part the
+graph supplies, does not separate same-donor from different-donor pairs
+(Wilcoxon p = 0.1249), and the persistent component tracks plain
+clonotype overlap at Spearman 0.9382. Compare each component against
+different-donor pairs from the same timepoints before reading a
+within-donor change into it; \code{\link[=constant_cost_control]{constant_cost_control()}} is the matching
+control for the graph's contribution.}
 
 \item{short_range_threshold}{Graph distance cutoff. If NULL, defaults
-to median pairwise distance.}
+to the median positive cost for a dense cost. For a truncated cost the
+default counts every stored near pair as short range and every far pair
+(cost equal to \code{max_dist}) as long range.}
+
+\item{max_iter, tol}{Passed to \code{\link[=repertoire_wasserstein]{repertoire_wasserstein()}}.}
 }
 \value{
 A list of class \code{"immNephila_transport"}.
@@ -46,11 +64,11 @@ components.
 data(nephila_example)
 rg <- build_reference_graph(nephila_example, threshold = 0.15,
                             filter_v = FALSE, verbose = FALSE)
-cm <- compute_graph_distances(rg, sparse = FALSE)
+cm <- compute_graph_distances(rg)
 pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 post <- nephila_example[nephila_example$sample_id == "patient_01_post", ]
 d_pre <- map_repertoire_distribution(pre, rg)
 d_post <- map_repertoire_distribution(post, rg)
-lt <- longitudinal_transport(d_pre, d_post, cm)
+lt <- longitudinal_transport(d_pre, d_post, cm, epsilon = 0.5)
 lt
 }

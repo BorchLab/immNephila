@@ -4,7 +4,7 @@
 \alias{rarefy_counts}
 \title{Rarefy an integer count vector to a fixed sequencing depth}
 \usage{
-rarefy_counts(counts, depth, seed = NULL)
+rarefy_counts(counts, depth, seed = NULL, reps = 1L)
 }
 \arguments{
 \item{counts}{Non-negative integer vector of clonotype counts.}
@@ -13,11 +13,17 @@ rarefy_counts(counts, depth, seed = NULL)
 subsample more reads than were observed).}
 
 \item{seed}{Optional integer seed for reproducibility. When supplied, the
-RNG state is saved and restored so the global stream is left untouched.}
+RNG state is saved and restored so the global stream is left untouched.
+One seed covers every draw when \code{reps > 1}.}
+
+\item{reps}{Number of independent draws. \code{1} (default) returns a vector,
+as before. Above 1 it returns a matrix with one draw per column.}
 }
 \value{
-An integer vector the same length as \code{counts}, summing to \code{depth},
-with each element no greater than the corresponding input count.
+With \code{reps = 1}, an integer vector the same length as \code{counts},
+summing to \code{depth}, with each element no greater than the corresponding
+input count. With \code{reps > 1}, a \code{length(counts)} by \code{reps} integer
+matrix whose columns each have those properties.
 }
 \description{
 Subsample (without replacement) a vector of clonotype counts down to a
@@ -27,6 +33,26 @@ detect more rare and singleton clones, which inflates richness and spreads
 optimal-transport mass over a longer tail. Rarefying every sample to the
 same depth removes that confound before distances are computed.
 }
+\section{Averaging draws}{
+
+The draws are returned rather than averaged on purpose. Averaging counts
+before a distance is taken is not the same estimator as averaging the
+distances: the averaged occupancy is denser than any single draw, which
+shortens every transport distance, so two arms built with different
+numbers of draws are not comparable. \code{rowMeans()} of this matrix is the
+estimator \code{\link[=map_repertoire_distribution]{map_repertoire_distribution()}} uses for \code{rarefy_reps}; averaging
+the distances computed from each column separately is usually what is
+wanted instead, and is how \code{\link[=depth_sensitivity]{depth_sensitivity()}} is built.
+}
+
 \examples{
 rarefy_counts(c(50, 30, 20, 0, 5), depth = 40, seed = 1)
+
+# Twenty draws, one per column, to average distances rather than counts
+draws <- rarefy_counts(c(50, 30, 20, 0, 5), depth = 40, reps = 20, seed = 1)
+dim(draws)
+unique(colSums(draws))
+}
+\seealso{
+\code{\link[=depth_sensitivity]{depth_sensitivity()}}, \code{\link[=map_repertoire_distribution]{map_repertoire_distribution()}}
 }

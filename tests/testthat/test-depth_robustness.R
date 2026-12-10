@@ -194,7 +194,7 @@ test_that("rarefy_reps averaging recovers the population proportions", {
   d <- map_repertoire_distribution(patient, ref, count_col = "count",
                                    rarefy_to = 100, rarefy_reps = 50, seed = 1)
 
-  expect_equal(unname(d), c(0.6, 0.3, 0.1), tolerance = 0.05)
+  expect_equal(as.numeric(d), c(0.6, 0.3, 0.1), tolerance = 0.05)
 })
 
 # --------------------------------------------------------------------------
@@ -232,7 +232,7 @@ test_that("hill_q > 1 emphasizes abundant clones and suppresses the tail", {
   expect_gt(d2[["CASSAA"]], d1[["CASSAA"]])
   expect_lt(d2[["CASSAC"]], d1[["CASSAC"]])
   # q=2 of (0.6,0.3,0.1): p^2 = (0.36,0.09,0.01)/0.46
-  expect_equal(unname(d2), c(0.36, 0.09, 0.01) / 0.46, tolerance = 1e-8)
+  expect_equal(as.numeric(d2), c(0.36, 0.09, 0.01) / 0.46, tolerance = 1e-8)
 })
 
 test_that("hill_q = 0 collapses to presence/absence over matched clones", {
@@ -246,7 +246,7 @@ test_that("hill_q = 0 collapses to presence/absence over matched clones", {
   d <- map_repertoire_distribution(patient, ref, count_col = "count",
                                    hill_q = 0)
   # All three present clones get equal weight; absent clones stay 0
-  expect_equal(unname(d), c(1 / 3, 1 / 3, 1 / 3), tolerance = 1e-10)
+  expect_equal(as.numeric(d), c(1 / 3, 1 / 3, 1 / 3), tolerance = 1e-10)
 })
 
 # --------------------------------------------------------------------------
@@ -311,7 +311,7 @@ test_that("depth_sensitivity auto-generates a depth ladder when depths = NULL", 
   cs <- make_skewed_case()
   out <- depth_sensitivity(cs$patient, cs$graph, cs$cost,
                            depths = NULL, reps = 2,
-                           count_col = "count", epsilon = 0.1, seed = 1)
+                           count_col = "count", epsilon = 0.25, seed = 1)
 
   expect_s3_class(out, "data.frame")
   expect_gt(length(unique(out$depth)), 1)

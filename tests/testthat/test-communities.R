@@ -53,12 +53,48 @@ test_that("detect_communities CPM objective works", {
 
 test_that("detect_communities higher resolution produces more communities", {
   g <- igraph::make_graph("Zachary")
-  comm_low <- detect_communities(g, method = "leiden", resolution = 0.01,
-                                  objective = "cpm")
-  comm_high <- detect_communities(g, method = "leiden", resolution = 5.0,
-                                   objective = "cpm")
+  # Both ends of this ladder are degenerate on an unweighted graph, where
+  # every edge weight is taken as 1: 0.01 gives one community and 5.0 gives
+  # one per node. Both now warn, which is the point of the guard.
+  comm_low <- suppressWarnings(
+    detect_communities(g, method = "leiden", resolution = 0.01,
+                       objective = "cpm")
+  )
+  comm_high <- suppressWarnings(
+    detect_communities(g, method = "leiden", resolution = 5.0,
+                       objective = "cpm")
+  )
 
   expect_true(comm_high$n_communities >= comm_low$n_communities)
+})
+
+test_that("a degenerate CPM resolution warns, and the default does not", {
+  # Two cliques joined by one edge: the real answer is 2 communities.
+  g <- igraph::make_full_graph(8) + igraph::make_full_graph(8)
+  g <- igraph::add_edges(g, c(1, 9))
+  igraph::E(g)$weight <- 0.9
+
+  # CPM at or above the largest edge weight gives one community per node
+  expect_warning(
+    comm_bad <- detect_communities(g, resolution = 1.0, seed = 1),
+    "degenerate partition"
+  )
+  expect_equal(comm_bad$n_communities, igraph::vcount(g))
+
+  # The objective-aware default recovers the two cliques, silently
+  expect_silent(comm_ok <- detect_communities(g, seed = 1))
+  expect_equal(comm_ok$n_communities, 2)
+  expect_equal(comm_ok$resolution, 0.05)
+})
+
+test_that("the resolution default depends on the objective", {
+  g <- igraph::make_graph("Zachary")
+  igraph::E(g)$weight <- 0.9
+  expect_equal(detect_communities(g, seed = 1)$resolution, 0.05)
+  expect_equal(
+    detect_communities(g, objective = "modularity", seed = 1)$resolution,
+    1.0
+  )
 })
 
 test_that("detect_communities errors on non-igraph input", {
@@ -281,8 +317,94 @@ test_that("class_diversity accepts igraph as similarity", {
   g <- igraph::make_full_graph(3)
   igraph::E(g)$weight <- 0.5
 
-  div <- class_diversity(counts, similarity = g, q = 1, threshold = 0.30)
+  div <- class_diversity(counts, similarity = g, q = 1)
 
   expect_true(is.numeric(div[["q1"]]))
   expect_true(div[["q1"]] > 0)
+})
+
+# Dense Leinster-Cobbold reference: Z = I + A, all orders from one formula
+dense_lc <- function(p, Z, q) {
+  Zp <- as.numeric(Z %*% p)
+  vapply(q, function(qi) {
+    if (qi == 1) exp(-sum(p * log(Zp)))
+    else if (is.infinite(qi)) 1 / max(Zp)
+    else sum(p * Zp^(qi - 1))^(1 / (1 - qi))
+  }, numeric(1))
+}
+
+test_that("class_diversity on a graph matches the dense formula with Z = I + A", {
+  # Path a - b - c - d plus an isolated node e: most pairs are NOT adjacent
+  g <- igraph::graph_from_data_frame(
+    data.frame(from = c("a", "b", "c"), to = c("b", "c", "d"),
+               weight = c(0.9, 0.5, 0.7)),
+    directed = FALSE, vertices = data.frame(name = c("a", "b", "c", "d", "e"))
+  )
+  counts <- c(a = 40, b = 25, c = 20, d = 10, e = 5)
+  p <- counts / sum(counts)
+  Z <- diag(5)
+  Z[cbind(1:3, 2:4)] <- Z[cbind(2:4, 1:3)] <- c(0.9, 0.5, 0.7)
+  q <- c(0, 0.5, 1, 2, Inf)
+
+  expect_equal(unname(class_diversity(counts, similarity = g, q = q)),
+               dense_lc(p, Z, q))
+  expect_equal(unname(class_diversity(counts, similarity = Z, q = q)),
+               dense_lc(p, Z, q))
+  expect_equal(
+    unname(class_diversity(counts, similarity = Matrix::Matrix(Z, sparse = TRUE),
+                           q = q)),
+    dense_lc(p, Z, q)
+  )
+})
+
+test_that("class_diversity treats non-adjacent clonotypes as dissimilar", {
+  # No edges at all: similarity is the identity, so the result must equal
+  # plain Hill diversity. The old exp(-0 / threshold) = 1 made every pair
+  # maximally similar and collapsed diversity to 1.
+  g <- igraph::make_empty_graph(4, directed = FALSE)
+  igraph::V(g)$name <- c("a", "b", "c", "d")
+  counts <- c(a = 10, b = 10, c = 10, d = 10)
+
+  expect_equal(class_diversity(counts, similarity = g, q = c(0, 1, 2)),
+               class_diversity(counts, similarity = NULL, q = c(0, 1, 2)))
+  expect_equal(class_diversity(counts, similarity = g, q = 1)[["q1"]], 4)
+})
+
+test_that("class_diversity matches counts to graph vertices by name", {
+  g <- igraph::graph_from_data_frame(
+    data.frame(from = "a", to = "b", weight = 0.8),
+    directed = FALSE, vertices = data.frame(name = c("a", "b", "c"))
+  )
+  ordered <- c(a = 30, b = 20, c = 10)
+  shuffled <- ordered[c("c", "a", "b")]
+  expect_equal(class_diversity(ordered, similarity = g, q = 2),
+               class_diversity(shuffled, similarity = g, q = 2))
+
+  # A subset of vertices and a zero count are both fine
+  expect_no_error(class_diversity(c(a = 5, c = 0, b = 5), similarity = g))
+  expect_error(class_diversity(c(a = 5, z = 5), similarity = g),
+               "not vertices")
+  expect_error(class_diversity(c(5, 5), similarity = g), "one entry per vertex")
+})
+
+test_that("class_diversity warns on deprecated threshold and bad weights", {
+  g <- igraph::make_full_graph(3)
+  igraph::E(g)$weight <- 1.4
+  expect_warning(class_diversity(c(1, 1, 1), similarity = g), "clipped")
+  igraph::E(g)$weight <- 0.5
+  expect_warning(class_diversity(c(1, 1, 1), similarity = g, threshold = 0.3),
+                 "deprecated")
+})
+
+test_that("class_diversity never densifies a large graph", {
+  set.seed(21)
+  n <- 20000
+  g <- igraph::sample_gnm(n, 60000)
+  igraph::E(g)$weight <- runif(60000, 0.5, 1)
+  counts <- rpois(n, 3) + 1
+  withr::local_options(immNephila.max_dense_gb = 4)
+  # A dense 20,000 x 20,000 matrix would be 3.2 GB; this runs in milliseconds
+  div <- class_diversity(counts, similarity = g, q = c(0, 1, 2))
+  expect_true(all(is.finite(div)))
+  expect_true(all(div <= n))
 })

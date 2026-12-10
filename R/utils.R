@@ -108,3 +108,31 @@ gini_coefficient <- function(x) {
 #' Null-coalescing operator
 #' @noRd
 `%||%` <- function(x, y) if (is.null(x)) y else x
+
+#' Stop before allocating a dense matrix that will not fit
+#'
+#' A dense double matrix needs 8 * nrow * ncol bytes. This stops with the
+#' estimate and a pointer to the scalable alternative when `n_matrices` of
+#' them would exceed `getOption("immNephila.max_dense_gb", 4)`.
+#'
+#' @param nrow,ncol Matrix dimensions.
+#' @param n_matrices How many matrices of that size the caller holds at once.
+#' @param what Start of the error message, naming the object.
+#' @param hint What to do instead.
+#' @return `invisible(TRUE)` when the allocation is within the limit.
+#' @noRd
+.check_dense <- function(nrow, ncol = nrow, n_matrices = 1,
+                         what = "This dense matrix", hint = NULL) {
+  limit <- getOption("immNephila.max_dense_gb", 4)
+  gb <- 8 * as.numeric(nrow) * as.numeric(ncol) * n_matrices / 2^30
+  if (is.finite(limit) && gb > limit) {
+    stop(what, " needs about ", format(signif(gb, 3), big.mark = ","),
+         " GB (", format(nrow, big.mark = ","), " x ",
+         format(ncol, big.mark = ","),
+         if (n_matrices > 1) paste0(", ", n_matrices, " matrices"),
+         "), above the limit of ", limit, " GB. ", hint,
+         " Raise the limit with options(immNephila.max_dense_gb = ).",
+         call. = FALSE)
+  }
+  invisible(TRUE)
+}

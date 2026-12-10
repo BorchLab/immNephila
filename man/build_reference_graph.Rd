@@ -20,7 +20,8 @@ build_reference_graph(
   lambda = 0.2,
   weight_mode = c("binary", "weighted"),
   filter_v = TRUE,
-  verbose = TRUE
+  verbose = TRUE,
+  normalize_v = FALSE
 )
 }
 \arguments{
@@ -75,6 +76,10 @@ information content: ~4 bits synergy / ~19 bits CDR3beta). Set to
 \item{filter_v}{Logical. V-gene filtering (passed to \code{\link[=build_network]{build_network()}}).}
 
 \item{verbose}{Print progress?}
+
+\item{normalize_v}{Normalise the V gene vocabulary before use (passed to
+\code{\link[=build_network]{build_network()}}). Default FALSE. The setting is stored on the returned
+graph as the \code{v_normalized} graph attribute.}
 }
 \value{
 An igraph object representing the cohort-level reference graph

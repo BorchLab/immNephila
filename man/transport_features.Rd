@@ -17,17 +17,19 @@ transport_features(transport_result, ref_graph = NULL, membership = NULL)
 Named numeric vector of transport features.
 }
 \description{
-Extract features from transport result
+Works on dense and sparse plans. Community net flow is the row marginal
+minus the column marginal summed over the community, so it needs only the
+two marginals and never a pass over the plan.
 }
 \examples{
 data(nephila_example)
 rg <- build_reference_graph(nephila_example, threshold = 0.15,
                             filter_v = FALSE, verbose = FALSE)
-cm <- compute_graph_distances(rg, sparse = FALSE)
+cm <- compute_graph_distances(rg)
 pre <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 post <- nephila_example[nephila_example$sample_id == "patient_01_post", ]
 d_pre <- map_repertoire_distribution(pre, rg)
 d_post <- map_repertoire_distribution(post, rg)
-lt <- longitudinal_transport(d_pre, d_post, cm)
+lt <- longitudinal_transport(d_pre, d_post, cm, epsilon = 0.5)
 transport_features(lt)
 }

@@ -8,8 +8,11 @@ compare_networks(
   ...,
   graphs = NULL,
   metrics = c("basic", "degree", "clustering", "centrality", "community"),
+  community_method = c("leiden", "louvain", "walktrap"),
+  resolution = 1,
+  centrality_cutoff = NULL,
   test = c("none", "permutation"),
-  n_perm = 1000
+  n_perm = NULL
 )
 }
 \arguments{
@@ -19,12 +22,16 @@ compare_networks(
 
 \item{metrics}{Character vector of metric categories.}
 
-\item{test}{Statistical test: \code{"none"} or \code{"permutation"}.}
+\item{community_method, resolution, centrality_cutoff}{Passed to
+\code{\link[=summarize_network]{summarize_network()}} for every graph.}
 
-\item{n_perm}{Number of permutations if \code{test = "permutation"}.}
+\item{test, n_perm}{Not implemented. A list of networks without group
+labels defines no null hypothesis, so there is nothing to permute.
+\code{test = "permutation"} is an error. Both arguments will be removed.}
 }
 \value{
 A data.frame with one row per network and columns for each metric.
+No test statistic or p-value is computed.
 }
 \description{
 Compare topological features between networks

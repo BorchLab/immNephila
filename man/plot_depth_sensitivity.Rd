@@ -28,7 +28,7 @@ means depth is a confounder and rarefaction is warranted.
 data(nephila_example)
 rg <- build_reference_graph(nephila_example, threshold = 0.15,
                             filter_v = FALSE, verbose = FALSE)
-cm <- compute_graph_distances(rg, sparse = FALSE)
+cm <- compute_graph_distances(rg)
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 ds <- depth_sensitivity(sub, rg, cm, reps = 3, count_col = "count",
                         epsilon = 0.1, seed = 1)

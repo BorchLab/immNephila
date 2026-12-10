@@ -3,3 +3,10 @@ docs
 .DS_Store
 /doc/
 /Meta/
+src/*.o
+src/*.so
+src/*.dll
+Rplots.pdf
+figure/
+*.Rcheck/
+immNephila_*.tar.gz

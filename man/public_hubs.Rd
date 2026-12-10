@@ -4,7 +4,13 @@
 \alias{public_hubs}
 \title{Identify hub nodes in a network}
 \usage{
-public_hubs(graph, min_degree = NULL, top_n = 20, return_subgraph = FALSE)
+public_hubs(
+  graph,
+  min_degree = NULL,
+  top_n = 20,
+  return_subgraph = FALSE,
+  centrality_cutoff = NULL
+)
 }
 \arguments{
 \item{graph}{An igraph object.}
@@ -16,6 +22,10 @@ defaults to mean + 2*SD of the degree distribution.}
 
 \item{return_subgraph}{Logical. If TRUE, also return the induced
 subgraph of hubs.}
+
+\item{centrality_cutoff}{Maximum path length (in hops) counted by
+betweenness. See \code{\link[=summarize_network]{summarize_network()}}. The cutoff used is stored in
+\code{attr(result, "centrality_cutoff")} (\code{NA} when exact).}
 }
 \value{
 A data.frame of hub nodes with columns: \code{name}, \code{degree},

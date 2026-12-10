@@ -43,7 +43,7 @@ g <- build_network(sub, weight_mode = "weighted", threshold = 0.15,
 summarize_network(g, metrics = "basic")
 
 # Detect communities
-comm <- detect_communities(g, resolution = 1.0)
+comm <- detect_communities(g, resolution = 0.5)
 
 # Build PAGA graph
 pg <- build_paga_graph(g, comm$membership)
@@ -95,7 +95,7 @@ rg <- build_reference_graph(nephila_example, threshold = 0.15,
                             filter_v = FALSE)
 
 # Compute transport cost matrix
-dm <- compute_graph_distances(rg, sparse = FALSE)
+dm <- compute_graph_distances(rg)
 
 # Map samples onto reference
 d1 <- map_repertoire_distribution(
@@ -103,8 +103,33 @@ d1 <- map_repertoire_distribution(
 d2 <- map_repertoire_distribution(
   nephila_example[nephila_example$sample_id == "patient_01_post", ], rg)
 
-# Compute Wasserstein distance
-w <- repertoire_wasserstein(d1, d2, dm, method = "sinkhorn")
+# Debiased Sinkhorn divergence. epsilon is in cost units; NULL picks
+# 5% of the median cost
+w <- repertoire_wasserstein(d1, d2, dm, method = "sinkhorn", epsilon = NULL)
+w$distance
+unmatched_mass(d1)  # share of counts with no reference node
+```
+
+### Large repertoires (100,000+ clones)
+
+A dense cost matrix needs `8 n^2` bytes, which is 80 GB at 100,000 nodes.
+Two paths avoid it. Both plug into the same transport functions.
+
+```r
+# Fixed-length PAGA features: one flat vector, same names at every graph size
+feats <- multires_paga_features(rg, features_only = TRUE, seed = 1)
+
+# 1. Community-level transport: K x K cost between communities
+comm <- detect_communities(rg, resolution = 0.05, seed = 1)
+cm <- compute_graph_distances(rg, coarse = TRUE, membership = comm$membership)
+c1 <- map_repertoire_distribution(
+  nephila_example[nephila_example$sample_id == "patient_01_pre", ], rg,
+  membership = comm$membership)
+
+# 2. Node-level transport on a truncated cost min(d, max_dist). Only pairs
+#    closer than max_dist are stored; the rest share one cost.
+tc <- compute_graph_distances(rg, max_dist = 3, sparse = TRUE, n_threads = 4)
+w_node <- repertoire_wasserstein(d1, d2, tc, epsilon = NULL)
 ```
 
 ## Bug Reports / Feature Requests

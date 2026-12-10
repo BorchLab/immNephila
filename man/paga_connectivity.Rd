@@ -8,7 +8,8 @@ paga_connectivity(
   graph,
   membership,
   expected_model = c("erdos_renyi", "configuration"),
-  normalize = TRUE
+  normalize = TRUE,
+  sparse = FALSE
 )
 }
 \arguments{
@@ -16,23 +17,38 @@ paga_connectivity(
 
 \item{membership}{Integer vector of community assignments.}
 
-\item{expected_model}{Null model: \code{"erdos_renyi"} or \code{"configuration"}.}
+\item{expected_model}{Null model: \code{"erdos_renyi"} or \code{"configuration"}.
+With edge weights, the Erdos-Renyi expectation uses total weight per
+possible vertex pair and the configuration model uses vertex strength, so
+observed and expected share units.}
 
 \item{normalize}{If TRUE, return observed/expected ratios. If FALSE,
 return raw counts.}
+
+\item{sparse}{If TRUE, return a symmetric sparse \code{Matrix} that stores only
+community pairs sharing at least one edge. If FALSE (default), return a
+dense matrix and stop when it would exceed
+\code{getOption("immNephila.max_dense_gb", 4)}.}
 }
 \value{
 A square matrix (n_communities x n_communities) of class
-\code{"immNephila_paga_matrix"}.
+\code{"immNephila_paga_matrix"}, or a sparse symmetric \code{Matrix} when
+\code{sparse = TRUE}.
 }
 \description{
 For each pair of communities, compute the ratio of observed
 inter-community edges to the expected count under a null model.
 }
+\details{
+Edges are aggregated to community pairs with a sparse accumulate, so the
+cost is O(m + K) until the result is returned. The default return is a
+dense K x K matrix, which needs \eqn{8K^2} bytes. For partitions with many
+communities use \code{sparse = TRUE}.
+}
 \examples{
 data(nephila_example)
 sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
 g <- build_network(sub, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
-comm <- detect_communities(g, resolution = 1.0)
+comm <- detect_communities(g, resolution = 0.5)
 pc <- paga_connectivity(g, comm$membership)
 }

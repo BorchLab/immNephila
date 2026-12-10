@@ -1,6 +1,6 @@
 Package: immNephila
 Title: Multi-Layer, Multi-Resolution Immune Repertoire Networks
-Version: 0.99.0
+Version: 0.99.4
 Authors@R:
     person("Nick", "Borcherding", email = "ncborch@gmail.com",
            role = c("aut", "cre"))
@@ -29,11 +29,15 @@ Imports:
     igraph (>= 1.3.0),
     data.table,
     Matrix,
+    methods,
+    Rcpp,
     stringdist,
     immApex,
     ggplot2,
     ggraph,
     rlang
+LinkingTo:
+    Rcpp
 Suggests:
     testthat (>= 3.0.0),
     knitr,
@@ -46,6 +50,7 @@ Suggests:
     BiocFileCache,
     transport,
     T4transport,
-    parallel
+    parallel,
+    withr
 VignetteBuilder: knitr
 Config/testthat/edition: 3

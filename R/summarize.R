@@ -1,3 +1,53 @@
+#' Size-weighted mean of (largest component in block) / (block size)
+#'
+#' On a graph built with `filter_v = TRUE` every edge is intra-block, so each
+#' component lies inside one block and the global
+#' `largest_component_fraction` is capped by the largest block's share of the
+#' nodes. On the pooled reference that ceiling was 8.21%, which made a
+#' benchmark gate demanding > 0.5 fail for all 150 parameter combinations on
+#' structural grounds rather than on anything about the parameters.
+#'
+#' Needs no `induced_subgraph`: components already refine blocks whenever no
+#' edge crosses one. Returns NA when the graph carries no block attribute or
+#' when some edge does cross a block, because then the quantity is not
+#' defined.
+#'
+#' @param graph An igraph object.
+#' @param comp The result of `igraph::components(graph)`.
+#' @return A number in (0, 1], or NA_real_.
+#' @noRd
+.block_component_fraction <- function(graph, comp) {
+  blk <- igraph::vertex_attr(graph, "block")
+  if (is.null(blk)) blk <- igraph::vertex_attr(graph, "v_gene")
+  if (is.null(blk)) return(NA_real_)
+  n <- igraph::vcount(graph)
+  if (n == 0) return(NA_real_)
+  el <- igraph::as_edgelist(graph, names = FALSE)
+  if (nrow(el) > 0 && !all(blk[el[, 1]] == blk[el[, 2]], na.rm = TRUE)) {
+    return(NA_real_)
+  }
+  dt <- data.table::data.table(comp = comp$membership, blk = as.character(blk))
+  per_comp <- dt[, list(size = .N, blk = blk[1]), by = "comp"]
+  per_blk <- per_comp[, list(biggest = max(size)), by = "blk"]
+  sum(per_blk$biggest) / n
+}
+
+
+#' The largest block's share of the nodes
+#'
+#' The combinatorial ceiling on `largest_component_fraction` for a blocked
+#' graph: no component can be larger than the block it sits in.
+#' @noRd
+.largest_block_fraction <- function(graph) {
+  blk <- igraph::vertex_attr(graph, "block")
+  if (is.null(blk)) blk <- igraph::vertex_attr(graph, "v_gene")
+  if (is.null(blk)) return(NA_real_)
+  n <- igraph::vcount(graph)
+  if (n == 0) return(NA_real_)
+  max(tabulate(as.integer(factor(blk)))) / n
+}
+
+
 #' Summarize network topology
 #'
 #' Compute comprehensive topological summary statistics from an immNephila
@@ -11,9 +61,36 @@
 #' @param resolution Resolution parameter for Leiden/Louvain.
 #' @param normalize_by_size Logical. If TRUE, normalize metrics by
 #'   network size (log(n_nodes) correction).
+#' @param centrality_cutoff Maximum path length counted by betweenness and
+#'   closeness. Exact betweenness costs O(nm), which is out of reach for
+#'   large graphs. `NULL` (default) is exact for graphs of up to
+#'   `getOption("immNephila.exact_centrality_nodes", 10000)` nodes and uses a
+#'   cutoff of 2 above that, with a message. The cost grows with the number
+#'   of nodes within the cutoff, so 3 hops can be ten times slower than 2 on
+#'   densely clustered graphs. Pass `-1` to force the exact
+#'   calculation or a positive number to set the cutoff. The cutoff used is
+#'   returned as `centrality$cutoff` (`NA` when exact). Path length counts
+#'   hops. Edge weights are similarities, not lengths, so betweenness and
+#'   closeness ignore them.
 #'
 #' @return A named list of class `"immNephila_summary"` with metric
 #'   categories as elements.
+#'
+#'   Two fields in `basic` exist for blocked graphs, where
+#'   `filter_v = TRUE` makes the graph a disjoint union of per-V blocks and no
+#'   edge can cross a block. `largest_block_fraction` is the combinatorial
+#'   ceiling on `largest_component_fraction`, because no component can be
+#'   bigger than the block holding it; on the pooled reference that ceiling
+#'   was 8.21%, so a gate demanding more than 0.5 could never be met whatever
+#'   the threshold. `block_largest_component_fraction` is the size-weighted
+#'   mean, over blocks, of each block's largest-component share, which is the
+#'   connectivity question the global figure cannot answer. Both are
+#'   `NA_real_` when the graph carries no block attribute.
+#'
+#'   In `clustering`, `clustering_coefficient` is an alias of
+#'   `global_transitivity`: both are
+#'   `igraph::transitivity(graph, type = "global")`. The alias is deprecated
+#'   and will be removed; read `global_transitivity`.
 #'
 #' @export
 #'
@@ -29,7 +106,8 @@ summarize_network <- function(graph,
                               community_method = c("leiden", "louvain",
                                                     "walktrap"),
                               resolution = 1.0,
-                              normalize_by_size = TRUE) {
+                              normalize_by_size = TRUE,
+                              centrality_cutoff = NULL) {
   if (!igraph::is_igraph(graph)) {
     stop("`graph` must be an igraph object.", call. = FALSE)
   }
@@ -50,6 +128,9 @@ summarize_network <- function(graph,
       density = igraph::edge_density(graph),
       n_components = comp$no,
       largest_component_fraction = max(comp$csize) / n,
+      largest_block_fraction = .largest_block_fraction(graph),
+      block_largest_component_fraction =
+        .block_component_fraction(graph, comp),
       mean_degree = mean(deg),
       median_degree = median(deg),
       degree_entropy = shannon_entropy(tabulate(deg + 1))
@@ -80,16 +161,23 @@ summarize_network <- function(graph,
       mean_local_transitivity = mean(
         igraph::transitivity(graph, type = "local"), na.rm = TRUE
       ),
+      # An alias of global_transitivity, kept because downstream code reads
+      # it with `%||% NA_real_` and would silently get NA if it vanished.
+      # Scheduled for removal; see the @return note.
       clustering_coefficient = igraph::transitivity(graph, type = "global")
     )
   }
 
   # Centrality metrics
   if ("centrality" %in% metrics) {
-    btwn <- igraph::betweenness(graph, normalized = TRUE)
-    cls <- tryCatch(
-      igraph::closeness(graph, normalized = TRUE),
-      warning = function(w) igraph::closeness(graph, normalized = TRUE)
+    cutoff <- .resolve_centrality_cutoff(centrality_cutoff, n)
+    # Centrality here is topological: path length counts hops, so the cutoff
+    # means the same thing on weighted and unweighted graphs.
+    btwn <- igraph::betweenness(graph, normalized = TRUE, weights = NA,
+                                cutoff = cutoff)
+    cls <- suppressWarnings(
+      igraph::closeness(graph, normalized = TRUE, weights = NA,
+                        cutoff = cutoff)
     )
     pr <- igraph::page_rank(graph)$vector
 
@@ -98,7 +186,8 @@ summarize_network <- function(graph,
       mean_closeness = mean(cls, na.rm = TRUE),
       mean_pagerank = mean(pr),
       pagerank_entropy = shannon_entropy(pr),
-      betweenness_centralization = max(btwn) - mean(btwn)
+      betweenness_centralization = max(btwn) - mean(btwn),
+      cutoff = if (cutoff < 0) NA_real_ else cutoff
     )
   }
 
@@ -125,7 +214,7 @@ summarize_network <- function(graph,
 }
 
 
-#' @export
+#' @exportS3Method print immNephila_summary
 print.immNephila_summary <- function(x, ...) {
   cat("immNephila Network Summary\n")
   cat(strrep("-", 30), "\n")
@@ -158,15 +247,44 @@ print.immNephila_summary <- function(x, ...) {
 }
 
 
+#' Choose the path-length cutoff for betweenness and closeness
+#'
+#' @param cutoff User value: NULL (automatic), negative (exact) or positive.
+#' @param n Number of nodes.
+#' @return The value to pass to igraph's `cutoff`: -1 for exact.
+#' @noRd
+.resolve_centrality_cutoff <- function(cutoff, n) {
+  if (is.null(cutoff)) {
+    limit <- getOption("immNephila.exact_centrality_nodes", 10000)
+    if (n <= limit) return(-1)
+    message("Graph has ", format(n, big.mark = ","), " nodes. Betweenness ",
+            "and closeness use paths of at most 2 hops ",
+            "(`centrality_cutoff = 2`). Pass `centrality_cutoff = -1` for ",
+            "the exact O(nm) calculation.")
+    return(2)
+  }
+  if (!is.numeric(cutoff) || length(cutoff) != 1 || is.na(cutoff) ||
+      cutoff == 0) {
+    stop("`centrality_cutoff` must be NULL, -1 (exact) or a positive number.",
+         call. = FALSE)
+  }
+  if (cutoff < 0) -1 else cutoff
+}
+
+
 #' Compare topological features between networks
 #'
 #' @param ... igraph objects to compare.
 #' @param graphs Alternatively, a named list of igraph objects.
 #' @param metrics Character vector of metric categories.
-#' @param test Statistical test: `"none"` or `"permutation"`.
-#' @param n_perm Number of permutations if `test = "permutation"`.
+#' @param community_method,resolution,centrality_cutoff Passed to
+#'   [summarize_network()] for every graph.
+#' @param test,n_perm Not implemented. A list of networks without group
+#'   labels defines no null hypothesis, so there is nothing to permute.
+#'   `test = "permutation"` is an error. Both arguments will be removed.
 #'
 #' @return A data.frame with one row per network and columns for each metric.
+#'   No test statistic or p-value is computed.
 #' @export
 #'
 #' @examples
@@ -180,9 +298,20 @@ compare_networks <- function(...,
                              graphs = NULL,
                              metrics = c("basic", "degree", "clustering",
                                          "centrality", "community"),
+                             community_method = c("leiden", "louvain",
+                                                   "walktrap"),
+                             resolution = 1.0,
+                             centrality_cutoff = NULL,
                              test = c("none", "permutation"),
-                             n_perm = 1000) {
+                             n_perm = NULL) {
   test <- match.arg(test)
+  if (test == "permutation" || !is.null(n_perm)) {
+    stop("Permutation testing is not implemented in compare_networks(). ",
+         "The function returns descriptive metrics only. Run a label ",
+         "permutation on the returned data.frame with your own group ",
+         "labels.", call. = FALSE)
+  }
+  community_method <- match.arg(community_method)
 
   if (is.null(graphs)) {
     graphs <- list(...)
@@ -195,7 +324,10 @@ compare_networks <- function(...,
     stop("At least two networks are required for comparison.", call. = FALSE)
   }
 
-  summaries <- lapply(graphs, summarize_network, metrics = metrics)
+  summaries <- lapply(graphs, summarize_network, metrics = metrics,
+                      community_method = community_method,
+                      resolution = resolution,
+                      centrality_cutoff = centrality_cutoff)
 
   # Flatten each summary into a named vector
   rows <- lapply(summaries, function(s) {
@@ -234,6 +366,9 @@ compare_networks <- function(...,
 #' @param top_n Maximum number of hubs to return (sorted by degree).
 #' @param return_subgraph Logical. If TRUE, also return the induced
 #'   subgraph of hubs.
+#' @param centrality_cutoff Maximum path length (in hops) counted by
+#'   betweenness. See [summarize_network()]. The cutoff used is stored in
+#'   `attr(result, "centrality_cutoff")` (`NA` when exact).
 #'
 #' @return A data.frame of hub nodes with columns: `name`, `degree`,
 #'   `betweenness`, `pagerank`, and any available vertex attributes
@@ -248,7 +383,8 @@ compare_networks <- function(...,
 public_hubs <- function(graph,
                         min_degree = NULL,
                         top_n = 20,
-                        return_subgraph = FALSE) {
+                        return_subgraph = FALSE,
+                        centrality_cutoff = NULL) {
   if (!igraph::is_igraph(graph)) {
     stop("`graph` must be an igraph object.", call. = FALSE)
   }
@@ -267,11 +403,16 @@ public_hubs <- function(graph,
                       betweenness = numeric(0), pagerank = numeric(0)))
   }
 
-  btwn <- igraph::betweenness(graph, normalized = TRUE)
+  cutoff <- .resolve_centrality_cutoff(centrality_cutoff,
+                                       igraph::vcount(graph))
+  btwn <- igraph::betweenness(graph, normalized = TRUE, weights = NA,
+                              cutoff = cutoff)
   pr <- igraph::page_rank(graph)$vector
 
+  v_names <- igraph::V(graph)$name
+  if (is.null(v_names)) v_names <- as.character(seq_along(deg))
   df <- data.frame(
-    name = igraph::V(graph)$name[hub_idx],
+    name = v_names[hub_idx],
     degree = deg[hub_idx],
     betweenness = btwn[hub_idx],
     pagerank = pr[hub_idx],
@@ -289,6 +430,8 @@ public_hubs <- function(graph,
   df <- df[order(-df$degree), ]
   df <- head(df, top_n)
   rownames(df) <- NULL
+
+  attr(df, "centrality_cutoff") <- if (cutoff < 0) NA_real_ else cutoff
 
   if (return_subgraph) {
     sg <- igraph::induced_subgraph(graph, hub_idx)

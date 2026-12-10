@@ -47,6 +47,12 @@
 #'   Stored as vertex attribute.
 #' @param filter_v Logical. If TRUE, only compute edges between sequences
 #'   sharing the same V gene. Default TRUE.
+#' @param block_by Optional explicit blocking, replacing the V/J key. A vector
+#'   with one entry per deduplicated sequence, or a list of such vectors whose
+#'   passes are unioned. See [build_edge_list()], which documents what blocking
+#'   does to the meaning of an edge. When supplied, the `block` vertex
+#'   attribute records it and `summarize_network()` reads it for the
+#'   block-aware component fractions.
 #' @param filter_j Logical. If TRUE, only compute edges between sequences
 #'   sharing the same J gene. Default FALSE.
 #' @param weight_mode Edge weighting strategy: \code{"binary"} (unweighted,
@@ -85,6 +91,14 @@
 #'   (default \code{-1}). Ignored for edit-distance metrics.
 #' @param self_loops Logical. Include self-loops? Default FALSE.
 #' @param verbose Logical. Print progress messages? Default TRUE.
+#' @param normalize_v Pass the V gene column through
+#'   \code{\link{normalize_v_gene}()} before it is used, so that
+#'   \code{TRBV02-01} and \code{TRBV2-1} are one gene. Default FALSE.
+#'   Applied once, to the validated data, so the deduplication key, the
+#'   V blocking key and the \code{v_gene} vertex attribute all agree. Set
+#'   TRUE when the input pools more than one annotation pipeline; leaving it
+#'   FALSE on such input silently splits one gene into two V blocks, between
+#'   which no edge can ever exist.
 #' @param chain_mode Chain mode: \code{"single"} (default, backward
 #'   compatible) or \code{"paired"} (dual alpha+beta chain network).
 #' @param edge_rule For paired mode: how to combine per-chain edges.
@@ -124,6 +138,7 @@ build_network <- function(data,
                           count_col = NULL,
                           filter_v = TRUE,
                           filter_j = FALSE,
+                          block_by = NULL,
                           weight_mode = c("binary", "weighted"),
                           threshold = 0.1,
                           method = c("normalized_levenshtein",
@@ -138,7 +153,8 @@ build_network <- function(data,
                           chain_mode = c("single", "paired"),
                           edge_rule = c("union", "intersection", "both"),
                           dual_alpha = c("min_distance", "dominant"),
-                          umi_col = NULL) {
+                          umi_col = NULL,
+                          normalize_v = FALSE) {
   weight_mode <- match.arg(weight_mode)
   method <- match.arg(method)
   chain_mode <- match.arg(chain_mode)
@@ -197,6 +213,23 @@ build_network <- function(data,
          call. = FALSE)
   }
 
+  # Resolve the caller's column names through the same alias table
+  # .standardize_colnames() just applied to the data. Without this a valid
+  # `v_col = "v"` was rejected by name after its column had been renamed to
+  # `v_gene`, and the error named a column the caller did supply.
+  seq_col   <- .canonical_col(seq_col, data)
+  v_col     <- .canonical_col(v_col, data)
+  j_col     <- .canonical_col(j_col, data)
+  id_col    <- .canonical_col(id_col, data)
+  count_col <- .canonical_col(count_col, data)
+  umi_col   <- .canonical_col(umi_col, data)
+  if (chain_mode == "paired") {
+    seq_col_alpha <- .canonical_col(seq_col_alpha, data)
+    seq_col_beta  <- .canonical_col(seq_col_beta, data)
+    v_col_alpha   <- .canonical_col(v_col_alpha, data)
+    v_col_beta    <- .canonical_col(v_col_beta, data)
+  }
+
   # --- Validation ---
   if (chain_mode == "paired") {
     all_seq_cols <- c(seq_col_alpha, seq_col_beta)
@@ -214,6 +247,18 @@ build_network <- function(data,
   if (filter_j && !j_col %in% names(dt)) {
     stop("Column '", j_col, "' not found in data. ",
          "Set filter_j = FALSE or provide j_col.", call. = FALSE)
+  }
+
+  # Normalise the V vocabulary once, here, so the dedup key, the blocking
+  # key and the v_gene vertex attribute all agree downstream. Doing it per
+  # use would let them disagree.
+  if (isTRUE(normalize_v)) {
+    for (vc in unique(c(if (chain_mode == "paired") c(v_col_alpha, v_col_beta)
+                        else v_col))) {
+      if (!is.null(vc) && vc %in% names(dt)) {
+        dt[[vc]] <- normalize_v_gene(dt[[vc]])
+      }
+    }
   }
 
   n_input <- nrow(dt)
@@ -287,6 +332,12 @@ build_network <- function(data,
     if (filter_j) {
       vertex_data[["j_gene"]] <- dt_dedup[[j_col]]
     }
+    # Record the explicit blocking so summarize_network() can read it. A list
+    # of passes has no single per-node block, so only a single vector is
+    # recorded; the union of overlapping passes is not a partition.
+    if (!is.null(block_by) && !is.list(block_by)) {
+      vertex_data[["block"]] <- as.character(block_by)
+    }
 
     # Set IDs
     if (!is.null(id_col)) {
@@ -304,6 +355,7 @@ build_network <- function(data,
     g <- igraph::set_graph_attr(g, "method", method)
     g <- igraph::set_graph_attr(g, "n_input_sequences", n_input)
     g <- igraph::set_graph_attr(g, "filter_v", filter_v)
+    g <- igraph::set_graph_attr(g, "v_normalized", isTRUE(normalize_v))
     g <- igraph::set_graph_attr(g, "filter_j", filter_j)
     g <- igraph::set_graph_attr(g, "chain_mode", "paired")
     g <- igraph::set_graph_attr(g, "edge_rule", edge_rule)
@@ -356,6 +408,7 @@ build_network <- function(data,
       j_genes = j_genes_vec,
       filter_v = filter_v,
       filter_j = filter_j,
+      block_by = block_by,
       threshold = threshold,
       method = method,
       normalize = normalize,
@@ -379,6 +432,12 @@ build_network <- function(data,
     if (filter_j) {
       vertex_data[["j_gene"]] <- dt_dedup[[j_col]]
     }
+    # Record the explicit blocking so summarize_network() can read it. A list
+    # of passes has no single per-node block, so only a single vector is
+    # recorded; the union of overlapping passes is not a partition.
+    if (!is.null(block_by) && !is.list(block_by)) {
+      vertex_data[["block"]] <- as.character(block_by)
+    }
 
     # Set IDs
     if (!is.null(id_col)) {
@@ -395,6 +454,7 @@ build_network <- function(data,
     g <- igraph::set_graph_attr(g, "method", method)
     g <- igraph::set_graph_attr(g, "n_input_sequences", n_input)
     g <- igraph::set_graph_attr(g, "filter_v", filter_v)
+    g <- igraph::set_graph_attr(g, "v_normalized", isTRUE(normalize_v))
     g <- igraph::set_graph_attr(g, "filter_j", filter_j)
     g <- igraph::set_graph_attr(g, "chain_mode", "single")
     g <- igraph::set_graph_attr(g, "build_date", as.character(Sys.Date()))
@@ -402,15 +462,21 @@ build_network <- function(data,
                                  as.character(packageVersion("immNephila")))
   }
 
-  # Warnings (shared)
+  # Record the facts unconditionally, warn only when the caller is listening.
+  # These fired once per build, so a 96-rung subsampling ladder collapsed
+  # into "There were 50 or more warnings" and hid everything. A ladder can
+  # now read graph_attr(g, "singleton_fraction") per rung and aggregate.
   n_edges <- igraph::ecount(g)
   n_singletons <- sum(igraph::degree(g) == 0)
-  if (n_singletons > n_seqs * 0.5) {
+  g <- igraph::set_graph_attr(g, "n_singletons", n_singletons)
+  g <- igraph::set_graph_attr(g, "singleton_fraction",
+                              if (n_seqs > 0) n_singletons / n_seqs else NA_real_)
+  if (verbose && n_singletons > n_seqs * 0.5) {
     warning(round(n_singletons / n_seqs * 100, 1),
             "% of sequences are singletons (no edges). ",
             "Consider increasing threshold.", call. = FALSE)
   }
-  if (n_edges > 1e6) {
+  if (verbose && n_edges > 1e6) {
     warning("Network has ", n_edges, " edges (>1M). ",
             "Consider decreasing threshold.", call. = FALSE)
   }
@@ -420,6 +486,52 @@ build_network <- function(data,
             n_edges, " edges")
   }
   g
+}
+
+
+#' Coerce edge endpoints to 1-based integer indices into `sequences`
+#'
+#' `build_edge_list()` has two backends and two paths. The V-blocked path
+#' remaps local indices through `idx[]` and so returns integers, while the
+#' ungrouped path passes immApex's output straight through, and immApex emits
+#' the same 1-based indices stored as character. That split had two
+#' consequences: `pmin()`/`pmax()` on character endpoints ordered
+#' lexicographically ("10" below "9"), and `nchar(sequences[from])` with a
+#' character `from` was a name lookup into an unnamed vector, which returned
+#' NA and made every weight NA on the non-normalised weighted path.
+#'
+#' @param x Endpoint column, integer, numeric or character.
+#' @param sequences The sequence vector the indices point into.
+#' @return An integer vector of indices.
+#' @noRd
+.to_node_index <- function(x, sequences) {
+  if (is.integer(x)) return(x)
+  if (is.numeric(x)) return(as.integer(x))
+  i <- suppressWarnings(as.integer(as.character(x)))
+  if (!anyNA(i) && all(i >= 1L & i <= length(sequences))) return(i)
+  m <- match(as.character(x), sequences)
+  if (anyNA(m)) {
+    stop("Edge endpoints from the distance backend are neither 1-based ",
+         "indices into `sequences` nor sequences present in it.",
+         call. = FALSE)
+  }
+  m
+}
+
+
+#' The empty edge list, in the documented schema
+#'
+#' Factored out so the two empty return points cannot drift from each other
+#' or from the populated return.
+#' @noRd
+.empty_edge_list <- function(return_distances, with_v) {
+  dt <- data.table::data.table(
+    from = integer(0), to = integer(0),
+    distance = numeric(0), weight = numeric(0)
+  )
+  if (with_v) dt[, "v_gene" := character(0)]
+  if (!return_distances) dt[, "distance" := NULL]
+  dt[]
 }
 
 
@@ -438,6 +550,24 @@ build_network <- function(data,
 #'   distances within V-gene groups.
 #' @param filter_j Logical. If TRUE and j_genes provided, only compute
 #'   distances within J-gene groups.
+#' @param block_by Optional explicit blocking, replacing the V/J key. A vector
+#'   of length `length(sequences)` compares only sequences sharing a value. A
+#'   list of such vectors runs one pass per element and unions the edge sets,
+#'   which is how an overlapping grouping is expressed, since one vector cannot
+#'   place a sequence in two blocks. The labelling column is then `block`
+#'   rather than `v_gene`.
+#'
+#'   Blocking changes what an edge means, so it is not only a speed knob.
+#'   Blocking on exact CDR3 length with `normalized_levenshtein` admits
+#'   substitutions and excludes every insertion and deletion. Measured: exact
+#'   length gives a 0.2438 component ceiling for 4.7x the comparisons, and a
+#'   length band reaches full recovery only at 64% of the unblocked cost. The
+#'   cheap keys do not buy connectivity.
+#'
+#'   A band admitting one insertion or deletion is
+#'   `list(len %/% 2L, (len + 1L) %/% 2L)`, which covers every pair whose
+#'   lengths differ by at most 1 and no pair beyond it. Two passes on `len` and
+#'   `len - 1L` would not: a constant shift gives the same partition twice.
 #' @param threshold Distance threshold for edge inclusion.
 #' @param method Distance metric. See [build_network()] for options.
 #' @param normalize Normalisation strategy: \code{"none"} (default),
@@ -450,10 +580,21 @@ build_network <- function(data,
 #' @param self_loops Logical. Include self-loops? Default FALSE.
 #' @param return_distances Logical. Include raw distance column?
 #'   Default TRUE.
+#' @param normalize_v Pass \code{v_genes} through
+#'   \code{\link{normalize_v_gene}()} before it is used as a blocking key.
+#'   Default FALSE. Set TRUE when the V gene names come from more than one
+#'   annotation pipeline, so that \code{TRBV02-01} and \code{TRBV2-1} block
+#'   together instead of forming two blocks that can never share an edge.
 #'
-#' @return A data.table with columns: \code{from}, \code{to},
-#'   \code{distance} (if \code{return_distances}), \code{weight}, and
-#'   \code{v_gene} (if \code{filter_v}).
+#' @return A data.table with, in order: \code{from} and \code{to}, both
+#'   \strong{integer} 1-based indices into \code{sequences} and always
+#'   \code{from < to}; \code{distance} (if \code{return_distances});
+#'   \code{weight}; and \code{v_gene} only when V blocking actually happened,
+#'   that is when \code{filter_v} is TRUE \emph{and} \code{v_genes} is
+#'   non-NULL. The schema is the same on every return path, including the
+#'   empty ones, and does not depend on which distance backend ran. Before
+#'   0.99.4 the ungrouped path returned character endpoints and no
+#'   \code{v_gene} column.
 #'
 #' @export
 #'
@@ -465,6 +606,7 @@ build_edge_list <- function(sequences,
                             j_genes = NULL,
                             filter_v = TRUE,
                             filter_j = FALSE,
+                            block_by = NULL,
                             threshold = 0.1,
                             method = c("normalized_levenshtein",
                                        "levenshtein", "hamming",
@@ -475,18 +617,51 @@ build_edge_list <- function(sequences,
                             gap_extend = -1,
                             weight_mode = c("binary", "weighted"),
                             self_loops = FALSE,
-                            return_distances = TRUE) {
+                            return_distances = TRUE,
+                            normalize_v = FALSE) {
   method <- match.arg(method)
   weight_mode <- match.arg(weight_mode)
   n <- length(sequences)
 
+  # Normalise the blocking vocabulary before it becomes a key, so a
+  # zero-padded and an IMGT-style name land in the same block.
+  if (isTRUE(normalize_v) && !is.null(v_genes)) {
+    v_genes <- normalize_v_gene(v_genes)
+  }
+
   if (n == 0) {
-    dt_empty <- data.table::data.table(
-      from = integer(0), to = integer(0),
-      distance = numeric(0), weight = numeric(0)
-    )
-    if (!return_distances) dt_empty[, "distance" := NULL]
-    return(dt_empty)
+    return(.empty_edge_list(return_distances,
+                            with_v = filter_v && !is.null(v_genes)))
+  }
+
+  # The aligners need a SIMILARITY matrix. Passing a distance matrix returns
+  # every pair at distance exactly 0, with no warning, which is
+  # indistinguishable from a perfectly similar cohort. A substitution matrix
+  # scores a residue highest against itself, so the diagonal is the row
+  # maximum; a distance matrix has a zero diagonal, which is the row minimum.
+  if (method %in% c("nw", "sw") &&
+      (is.matrix(dist_mat) || inherits(dist_mat, "Matrix"))) {
+    dm_chk <- as.matrix(dist_mat)
+    if (nrow(dm_chk) != ncol(dm_chk)) {
+      stop("`dist_mat` must be square; got ", nrow(dm_chk), " x ",
+           ncol(dm_chk), ".", call. = FALSE)
+    }
+    d_diag <- diag(dm_chk)
+    row_max <- apply(dm_chk, 1, max, na.rm = TRUE)
+    bad <- sum(d_diag < row_max, na.rm = TRUE)
+    if (!length(d_diag) || anyNA(d_diag) || bad > 0) {
+      stop("`dist_mat` for method = \"", method, "\" must be a similarity ",
+           "matrix, such as BLOSUM62, where each diagonal entry is the ",
+           "largest in its row. The matrix supplied has ", bad,
+           " row(s) whose diagonal is not the row maximum, which is what a ",
+           "distance matrix looks like. Passing a distance matrix returns ",
+           "every pair at distance exactly 0, with no warning.",
+           call. = FALSE)
+    }
+    if (is.null(rownames(dm_chk)) || is.null(colnames(dm_chk))) {
+      stop("`dist_mat` needs amino acid row and column names.",
+           call. = FALSE)
+    }
   }
 
   # Resolve immApex parameters from method shorthand
@@ -494,10 +669,22 @@ build_edge_list <- function(sequences,
   immapex_dist_type <- resolved$dist_type
   immapex_normalize <- resolved$normalize
 
-  # Build partitioning groups from V and/or J gene filters
-  if ((filter_v && !is.null(v_genes)) ||
-      (filter_j && !is.null(j_genes))) {
-    # Create composite partition key
+  # One pass per blocking key. `block_by` replaces the V/J key when supplied;
+  # a list of vectors runs one pass per element and unions the edge sets,
+  # which is how an overlapping grouping such as a length band is expressed,
+  # since one grouping vector cannot put a sequence in two blocks.
+  block_keys <- NULL
+  if (!is.null(block_by)) {
+    bl <- if (is.list(block_by)) block_by else list(block_by)
+    for (i in seq_along(bl)) {
+      if (length(bl[[i]]) != n) {
+        stop("`block_by` must have one entry per sequence (", n, "); ",
+             "element ", i, " has ", length(bl[[i]]), ".", call. = FALSE)
+      }
+    }
+    block_keys <- lapply(bl, as.character)
+  } else if ((filter_v && !is.null(v_genes)) ||
+             (filter_j && !is.null(j_genes))) {
     group_key <- rep("all", n)
     if (filter_v && !is.null(v_genes)) {
       group_key <- paste0(group_key, "_", v_genes)
@@ -505,9 +692,13 @@ build_edge_list <- function(sequences,
     if (filter_j && !is.null(j_genes)) {
       group_key <- paste0(group_key, "_", j_genes)
     }
+    block_keys <- list(group_key)
+  }
 
+  if (!is.null(block_keys)) {
+    edge_parts <- unlist(lapply(block_keys, function(group_key) {
     groups <- split(seq_len(n), group_key)
-    edge_parts <- lapply(names(groups), function(gk) {
+    lapply(names(groups), function(gk) {
       idx <- groups[[gk]]
       if (length(idx) < 2) return(NULL)
       sub_seqs <- sequences[idx]
@@ -527,11 +718,14 @@ build_edge_list <- function(sequences,
       # Map local indices back to global
       el$from <- idx[as.integer(el$from)]
       el$to <- idx[as.integer(el$to)]
-      if (filter_v && !is.null(v_genes)) {
+      if (is.null(block_by) && filter_v && !is.null(v_genes)) {
         el$v_gene <- v_genes[idx[1]]
+      } else if (!is.null(block_by)) {
+        el$block <- gk
       }
       el
     })
+    }), recursive = FALSE)
     edges <- data.table::rbindlist(edge_parts, fill = TRUE)
   } else {
     edges <- .compute_edges_immapex(
@@ -549,16 +743,17 @@ build_edge_list <- function(sequences,
   }
 
   if (is.null(edges) || nrow(edges) == 0) {
-    dt <- data.table::data.table(
-      from = integer(0), to = integer(0),
-      distance = numeric(0), weight = numeric(0)
-    )
-    if (filter_v && !is.null(v_genes)) dt$v_gene <- character(0)
-    if (!return_distances) dt[, distance := NULL]
-    return(dt)
+    return(.empty_edge_list(return_distances,
+                            with_v = filter_v && !is.null(v_genes)))
   }
 
   edges <- data.table::as.data.table(edges)
+
+  # One endpoint type, before anything reads the endpoints. The canonical
+  # from < to swap below and the weight block further down both depend on
+  # these being integers.
+  edges[, "from" := .to_node_index(from, sequences)]
+  edges[, "to" := .to_node_index(to, sequences)]
 
   # Remove self-loops if not wanted
   if (!self_loops) {
@@ -993,6 +1188,19 @@ build_edge_list <- function(sequences,
       # Fallback to stringdist for edit-distance metrics only
       if (method %in% c("normalized_levenshtein", "levenshtein",
                          "hamming", "damerau")) {
+        # The stringdist fallback builds a dense n x n distance matrix. That
+        # is fine for a small block and hopeless for a large one, so refuse
+        # instead of quietly starting an all-pairs computation.
+        limit <- getOption("immNephila.max_stringdist_block", 5000)
+        if (n > limit) {
+          stop("immApex::buildNetwork() failed on a block of ",
+               format(n, big.mark = ","), " sequences: ", conditionMessage(e),
+               ". The stringdist fallback is all-pairs (",
+               format(signif(8 * n^2 / 2^30, 3)), " GB here) and is only ",
+               "used for blocks of up to ", limit, " sequences. Fix the ",
+               "immApex error, or raise ",
+               "options(immNephila.max_stringdist_block = ).", call. = FALSE)
+        }
         .compute_edges_stringdist(seqs, threshold, method)
       } else {
         stop("immApex::buildNetwork() failed for method '",
