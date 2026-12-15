@@ -136,3 +136,45 @@ gini_coefficient <- function(x) {
   }
   invisible(TRUE)
 }
+
+
+#' Seed the RNG for one call and restore the caller's stream on exit
+#'
+#' Eight functions here take a `seed`. Seeding without restoring replaces the
+#' caller's random stream, so a script that seeds once and then calls one of
+#' them gets a different answer depending on whether it called it at all. That
+#' is the defect this removes, and keeping the restore in one place is why it
+#' is a helper rather than eight copies of the same six lines.
+#'
+#' Registers the restore as an `on.exit` handler in `envir`, the calling
+#' function's frame, so it runs however that function returns. When
+#' `.Random.seed` did not exist before the call it is removed again rather
+#' than left behind, which is what makes a seeded call invisible to a session
+#' that has not yet drawn a random number.
+#'
+#' @param seed Integer seed, or `NULL` to leave the ambient stream alone and
+#'   do nothing.
+#' @param envir The frame to attach the restore to. The caller's own.
+#' @return `invisible(TRUE)` when the RNG was seeded, `invisible(FALSE)` when
+#'   `seed` was `NULL`.
+#' @noRd
+.seed_locally <- function(seed, envir = parent.frame()) {
+  if (is.null(seed)) return(invisible(FALSE))
+  had <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  old <- if (had) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  restore <- function() {
+    if (had) {
+      assign(".Random.seed", old, envir = .GlobalEnv)
+    } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+      rm(list = ".Random.seed", envir = .GlobalEnv)
+    }
+    invisible(NULL)
+  }
+  # The call carries the closure itself, not a name, so it resolves in any
+  # frame. substitute() is what puts the function object into the call.
+  do.call(base::on.exit,
+          list(substitute(f(), list(f = restore)), add = TRUE),
+          envir = envir)
+  set.seed(as.integer(seed))
+  invisible(TRUE)
+}

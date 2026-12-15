@@ -4,22 +4,51 @@
 \alias{matched_background}
 \title{Sharing against a depth- and abundance-matched empirical background}
 \usage{
-matched_background(target, background, B = 200L, k_max = NULL, seed = 42L)
+matched_background(
+  target,
+  background,
+  B = 200L,
+  k_max = NULL,
+  scheme = c("none", "equal_fraction", "equal_count"),
+  seed = 42L
+)
 }
 \arguments{
 \item{target}{data.frame or data.table with \code{donor}, \code{clone}, \code{count}.}
 
 \item{background}{The pool to draw the matched comparison from, same columns.}
 
-\item{B}{Draws per side. Default 200.}
+\item{B}{Draws per side, used only by the legacy \code{scheme} values. Default
+200.}
 
 \item{k_max}{Largest k to report. Defaults to the donor count.}
 
-\item{seed}{RNG seed.}
+\item{scheme}{\code{"none"} (default) counts both sides whole and standardises
+the background onto the target's abundance profile. \code{"equal_count"} is the
+pre-0.99.5 behaviour, biased by the pool-size ratio, retained only to
+re-derive published numbers. \code{"equal_fraction"} draws the same per-cell
+fraction from both pools, which removes the pool-size bias but introduces
+one that depends on both sides' donor-multiplicity distributions, i.e. on
+the quantity being measured. Only \code{"none"} is unbiased.}
+
+\item{seed}{Integer seed for the legacy draws, or \code{NULL} to use
+the ambient stream. When supplied, the RNG is seeded for this call
+only and the caller's \code{.Random.seed} is restored on exit. Under
+\code{scheme = "none"} there is no draw and the seed changes nothing.}
 }
 \value{
-A data.table with one row per k: n_matched, n_target, frac_capped,
-r_target, r_bg, r_target_lo, r_bg_hi, enrichment, p_perm.
+A data.table with one row per k. Always: n_matched, n_target,
+frac_capped, r_target, r_bg, r_target_lo, r_bg_hi, enrichment, p_perm,
+p_method, scheme, f_target_med, f_bg_med, frac_cells_whole_target.
+Under \code{scheme = "none"} also n_bg_used, n_shared_target, n_shared_bg,
+enrichment_lo, enrichment_hi, r_bg_std, enrichment_std,
+std_weight_covered, r_target_all, r_bg_all, enrichment_all.
+
+Three enrichments, and which to quote. \code{enrichment} is the headline:
+counted whole over the cells both sides populate. \code{enrichment_std} is the
+abundance-controlled reading. \code{enrichment_all} drops the cell restriction.
+Quote \code{enrichment} with \code{enrichment_std} beside it, and when they disagree
+about which side of 1 the result falls on, report the disagreement.
 }
 \description{
 The test \code{\link[=recurrence_spectrum]{recurrence_spectrum()}} does not provide. A target set of
@@ -30,17 +59,58 @@ deeply each donor was sampled or by how abundant the target clonotypes are.
 \details{
 Two properties make this usable where a shared-pool null is not.
 
-\strong{The matching is symmetric and capped.} For each (donor, stratum) cell the
-draw size is \code{m = min(need, avail)}, applied to BOTH sides. Drawing the
-target at full size and the background at whatever is available compares two
-different sample sizes, and sharing rates are not invariant to that. The
-returned \code{frac_capped} says how much of the target the cap removed; a large
-value means the background could not match the target and the comparison is
-thin rather than negative.
+\strong{Abundance is controlled by reweighting, not by a draw.} Each side's
+recurrence is counted on the whole set, and the background's rate is then
+standardised onto the target's own (donor, stratum) composition. Nothing is
+subsampled, so the estimate is deterministic and \code{B} and \code{seed} affect only
+the legacy schemes below.
 
 \strong{The background excludes the target's own clonotypes} and is restricted to
 the target's donors, so neither side can share by construction.
 }
+\section{Why equal counts were wrong}{
+
+Up to and including 0.99.4 this function drew \code{m = min(need, avail)}
+clonotypes from BOTH pools, described as symmetric matching. It is not
+symmetric. The target pool in cell (j, s) holds exactly \code{need} clonotypes,
+so whenever the background can meet the need, \code{m == need} and the target is
+returned whole while the background, holding \verb{avail >> need}, is thinned.
+
+Co-occurrence does not survive thinning at the same rate as membership. A
+clonotype present in exactly i of the matched cells, retained with per-cell
+probability p, is counted as shared (K >= k) with probability
+\eqn{P(B(i,p) \ge k)} but counted at all with probability
+\eqn{1 - (1-p)^i}, so
+
+\deqn{r_k(p) = \frac{\sum_i n_i P(B(i,p) \ge k)}{\sum_i n_i (1 - (1-p)^i)}
+      \approx p^{\,k-1}\,\frac{\sum_i n_i \binom{i}{k}}{\sum_i i\,n_i}
+      \quad (p \to 0).}
+
+One side at \eqn{p = 1} and the other at \eqn{p = m/\mathrm{avail}}
+therefore scales the ratio by roughly \eqn{p^{-(k-1)}}. The direction
+depends only on which pool is larger, so the same code inflates where the
+background is deeper than the target and deflates where it is shallower.
+
+\code{frac_capped} cannot see this. It is \code{1 - sum(m)/sum(need)}, which reports
+only the \code{avail < need} direction; in the other direction it is exactly 0
+while the bias is at its worst. Read \code{f_target_med} and \code{f_bg_med} instead:
+they are the per-cell retention fractions, and a pair like (1.000, 0.002) is
+the defect.
+}
+
+\section{What p_perm means}{
+
+Under the legacy draw schemes \code{p_perm} compared \code{r_target} against the
+spread of the BACKGROUND's own draws. That is Monte Carlo noise in a
+subsample, not a hypothesis about donor sharing, and with no overlap it pins
+to \code{1/(B+1)} whatever the data say. Under \code{scheme = "none"} it holds a
+one-sided Fisher exact test on the 2x2 of (shared, not shared) by (target,
+background). \code{p_method} says which produced the value. Clonotypes within a
+donor are correlated, so the Fisher p bounds counting noise only and is
+optimistic; \code{enrichment_lo} and \code{enrichment_hi} carry the Katz 95\% interval
+on the log ratio and inherit the same caveat.
+}
+
 \section{Reading a zero}{
 
 A target that shares nothing is not evidence of privateness until the
@@ -62,12 +132,13 @@ background <- data.frame(
   clone = rep(paste0("b", seq_len(10)), times = 6),
   count = rpois(60, 20) + 1
 )
-# B is small here to keep the example quick; use the default for real work.
-matched_background(target, background, B = 20)
+matched_background(target, background)
 # r_target is 0 beyond k = 1 while r_bg is not, so enrichment is 0: this
 # target shares less than its matched background. Before reading that as
-# privateness, check frac_capped (0 here, so the background did match the
-# target) and pair the zero with min_detectable_enrichment().
+# privateness, pair the zero with min_detectable_enrichment(). Do NOT read
+# frac_capped as the health check: it is 0 here because the background was
+# deep enough, which is the one case it cannot report on. f_target_med and
+# f_bg_med are both 1 under the default scheme, because nothing was drawn.
 }
 \seealso{
 \code{\link[=min_detectable_enrichment]{min_detectable_enrichment()}}, \code{\link[=recurrence_spectrum]{recurrence_spectrum()}}

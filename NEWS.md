@@ -1,3 +1,85 @@
+# immNephila 0.99.5
+
+## Bug fixes
+
+* `matched_background()` drew the same COUNT from both pools and called it
+  symmetric matching. It is not symmetric. The target pool in a (donor,
+  stratum) cell holds exactly `need` clonotypes, so wherever the background
+  could meet the need the target was returned whole while the background,
+  holding far more, was thinned. Co-occurrence does not survive thinning at the
+  same rate as membership: a clonotype in i cells retained with probability p
+  is counted as shared with probability P(Binom(i, p) >= k) but counted at all
+  with probability 1 - (1 - p)^i, so the ratio scales as roughly p^-(k-1). The
+  direction depends only on which pool is larger, so the same code inflated
+  where the background was deeper and deflated where it was shallower. On a
+  fixture whose true enrichment is exactly 10 the old code returned 11.1 to
+  6,650 as the background pool grew; the new default returns 10 at every size.
+  `frac_capped` could not see any of this, because it reports only the
+  `avail < need` direction and is exactly 0 while the bias is at its worst, so
+  the documentation that named it the health check has been corrected too.
+  `scheme = "none"` is now the default: both sides counted whole, abundance
+  controlled by standardising the background onto the target's own stratum
+  profile. `scheme = "equal_count"` restores the old behaviour for re-deriving
+  published numbers and `scheme = "equal_fraction"` is there for comparison;
+  both are biased and say so. The estimate is now deterministic, so `B` and
+  `seed` do nothing under the default.
+
+* `matched_background()`'s `p_perm` was not a test of donor sharing. It
+  compared `r_target` against the spread of the BACKGROUND's own draws, which
+  is Monte Carlo noise in a subsample, and with no overlap it pinned to
+  1/(B+1) whatever the data said. Under the default scheme it now holds a
+  one-sided Fisher exact test on the 2x2 of (shared, not shared) by (target,
+  background), and the new `p_method` column says which test produced the
+  value so no row is ambiguous. Clonotypes within a donor are correlated, so
+  that p bounds counting noise only and is optimistic.
+
+* New columns on `matched_background()`: `f_target_med` and `f_bg_med`, the
+  per-cell retention fractions, which are the screen for the defect above;
+  `n_bg_used`, `n_shared_target`, `n_shared_bg`, the counts a reader can check
+  by hand; `enrichment_lo` and `enrichment_hi`, the Katz 95% interval on the
+  log ratio; `r_bg_std` and `enrichment_std`, the abundance-standardised
+  reading; and `enrichment_all`, the same ratio with no cell restriction.
+  Quote `enrichment` with `enrichment_std` beside it.
+
+
+* Eight functions that take a `seed` seeded the RNG without restoring the
+  caller's stream, so a script that seeded once got a different answer
+  depending on whether it called one of them at all. `matched_background()`,
+  `purity_loo()`, `family_null()` and `noise_floor()` carried the defect; the
+  save-and-restore that `detect_communities()`, `rarefy_counts()`,
+  `depth_sensitivity()` and `map_repertoire_distribution()` already had is now
+  one internal helper rather than four copies. All eight accept `seed = NULL`
+  to draw from the ambient stream. `tests/testthat/test-seed-restore.R`
+  asserts the contract on every one: the stream is identical after the call,
+  the next draw is the draw the caller would have made, the result is still
+  reproducible, and no `.Random.seed` is left behind in a session that had
+  none.
+
+* `normalize_v_gene()` now rewrites an Adaptive `TCRB` locus prefix to IMGT's
+  `TRB`, so `TCRBV20-01` and `TRBV20-1` are recognised as one gene. The rule
+  fires only on `TCR` followed by a locus letter and a segment letter, so
+  nothing else beginning with those characters is touched. It also treats a
+  comma tie, Adaptive's `TCRBV12-03,TCRBV12-04`, as an ambiguous call under
+  every `ambiguous` setting. A comma never appears inside a single gene name,
+  so unlike the slash it needs no dual-locus exception. The five TRA/TRD
+  dual-locus names are still returned whole.
+
+## New
+
+* `summarize_network()` and `compare_networks()` take `min_block`, the
+  smallest block counted by `block_largest_component_fraction`. A block of one
+  node has a largest-component share of exactly 1 and nothing to connect, so
+  on a graph with many tiny blocks the statistic reads high for a reason that
+  has nothing to do with the threshold. Blocks below `min_block` are dropped
+  from both terms. The default of `1L` keeps every block and reproduces the
+  previous value exactly, which the tests assert.
+
+## Changes
+
+* The `epsilon = NULL` underflow clamp in the Sinkhorn solver is a warning
+  rather than a message. It changes what is computed, and
+  `suppressMessages()` in a pipeline hid it.
+
 # immNephila 0.99.4
 
 ## New: diagnostics

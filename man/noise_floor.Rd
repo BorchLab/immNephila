@@ -19,7 +19,9 @@ clonotype.}
 distance. The vectors are per-clonotype counts for the two draws, in the
 coordinate system of \code{counts}. Default: one minus Jaccard on presence.}
 
-\item{seed}{RNG seed.}
+\item{seed}{Integer seed for the random draws, or \code{NULL} to use
+the ambient stream. When supplied, the RNG is seeded for this call
+only and the caller's \code{.Random.seed} is restored on exit.}
 }
 \value{
 A data.table with one row per construction: floor, bias, mean_dist,

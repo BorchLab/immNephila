@@ -193,3 +193,61 @@ test_that("the vocabulary check is aware of normalize_v", {
     "still barely intersect after normalisation"
   )
 })
+
+
+test_that("an Adaptive TCRB locus prefix normalises onto the IMGT form", {
+  # TCRBV20-01 and TRBV20-1 are one gene written two ways. Before this rule
+  # they matched nothing at all, which a projection reports as a result
+  # rather than as a naming mismatch.
+  imgt      <- c("TRBV9-1",  "TRBV2-1",  "TRBV20-1",     "TRBV10-3")
+  immunoseq <- c("TCRBV09-01", "TCRBV02-01", "TCRBV20-01*01", "TCRBV10-03")
+  expect_identical(normalize_v_gene(immunoseq), normalize_v_gene(imgt))
+
+  # All four loci and all three segment types
+  expect_identical(normalize_v_gene("TCRAV13-01"), "TRAV13-1")
+  expect_identical(normalize_v_gene("TCRBJ02-01"), "TRBJ2-1")
+  expect_identical(normalize_v_gene("TCRBD01-01"), "TRBD1-1")
+  expect_identical(normalize_v_gene("TCRGV09"),    "TRGV9")
+  expect_identical(normalize_v_gene("TCRDV02"),    "TRDV2")
+})
+
+test_that("the prefix rule fires only on a locus and segment letter", {
+  # Nothing else beginning with TCR is rewritten, and the rule is anchored, so
+  # a TCR appearing later in a string is left alone.
+  expect_identical(normalize_v_gene("TCRZV01"), "TCRZV1")
+  expect_identical(normalize_v_gene("TCRBX01"), "TCRBX1")
+  expect_identical(normalize_v_gene("TCR"), "TCR")
+  expect_identical(normalize_v_gene("XTCRBV01"), "XTCRBV1")
+})
+
+test_that("a comma tie is an ambiguous call in every mode", {
+  # Adaptive writes ambiguity with a comma and the full name on each side. A
+  # comma never appears inside a single gene name, so there is no dual-locus
+  # exception to check for.
+  expect_identical(
+    normalize_v_gene("TCRBV12-03,TCRBV12-04", ambiguous = "first"),
+    "TRBV12-3")
+  expect_true(is.na(
+    normalize_v_gene("TCRBV12-03,TCRBV12-04", ambiguous = "drop")))
+  expect_identical(
+    normalize_v_gene("TCRBV12-03,TCRBV12-04", ambiguous = "keep"),
+    "TRBV12-3,TCRBV12-4")
+})
+
+test_that("a dual-locus name survives the new rules untouched", {
+  # The five TRA/TRD shared genes carry a slash followed by a letter and must
+  # still come back whole under every setting, comma rule or not.
+  dual <- c("TRAV14/DV4", "TRAV23/DV6", "TRAV29/DV5", "TRAV36/DV7",
+            "TRAV38-2/DV8")
+  for (a in c("first", "drop", "keep")) {
+    expect_identical(normalize_v_gene(dual, ambiguous = a), dual, label = a)
+  }
+})
+
+test_that("the new rules leave a clean IMGT vocabulary unchanged", {
+  # The regression that matters: every number in the analysis was computed on
+  # IMGT-style TRBV names, so those must normalise to exactly themselves.
+  data(nephila_example)
+  v <- sort(unique(nephila_example$v_gene))
+  expect_identical(normalize_v_gene(v), v)
+})

@@ -608,16 +608,7 @@ map_repertoire_distribution <- function(patient_data,
 
   # Rarefy mapped counts to a common depth (depth-batch control)
   if (!is.null(rarefy_to)) {
-    if (!is.null(seed)) {
-      if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-        old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-        on.exit(assign(".Random.seed", old_seed, envir = .GlobalEnv),
-                add = TRUE)
-      } else {
-        on.exit(rm(list = ".Random.seed", envir = .GlobalEnv), add = TRUE)
-      }
-      set.seed(seed)
-    }
+    .seed_locally(seed)
     acc <- numeric(length(dist_vec))
     for (r in seq_len(rarefy_reps)) {
       acc <- acc + rarefy_counts(dist_vec, depth = rarefy_to, seed = NULL)

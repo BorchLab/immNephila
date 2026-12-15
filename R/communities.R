@@ -99,15 +99,7 @@ detect_communities <- function(graph,
     resolution <- if (objective == "cpm") 0.05 else 1.0
   }
 
-  if (!is.null(seed)) {
-    if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-      old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-      on.exit(assign(".Random.seed", old_seed, envir = .GlobalEnv), add = TRUE)
-    } else {
-      on.exit(rm(list = ".Random.seed", envir = .GlobalEnv), add = TRUE)
-    }
-    set.seed(as.integer(seed))
-  }
+  .seed_locally(seed)
 
   if (method == "leiden") {
     obj_fn <- if (objective == "cpm") "CPM" else "modularity"

@@ -268,3 +268,60 @@ test_that("public_hubs records the betweenness cutoff", {
   expect_equal(attr(h2, "centrality_cutoff"), 2)
   expect_equal(nrow(h), nrow(h2))
 })
+
+
+test_that("min_block defaults to keeping every block, bit for bit", {
+  # The default must reproduce the unfiltered statistic exactly, because every
+  # published block_largest_component_fraction in the analysis was computed
+  # without the argument. sum(n_block) is n when nothing is dropped.
+  data(nephila_example)
+  sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+  g <- build_network(sub, threshold = 0.2, filter_v = TRUE, verbose = FALSE)
+  comp <- igraph::components(g)
+  expect_false(is.na(immNephila:::.block_component_fraction(g, comp)))
+
+  expect_identical(
+    immNephila:::.block_component_fraction(g, comp, min_block = 1L),
+    immNephila:::.block_component_fraction(g, comp))
+  expect_identical(
+    summarize_network(g, metrics = "basic")$basic$block_largest_component_fraction,
+    summarize_network(g, metrics = "basic",
+                      min_block = 1L)$basic$block_largest_component_fraction)
+})
+
+test_that("min_block drops small blocks from both terms", {
+  # Three blocks: one of 4 fully connected, one of 4 fully disconnected, and
+  # one singleton. The singleton scores 1/1 and has nothing to connect, so it
+  # inflates the unfiltered statistic. Dropping it must change the value and
+  # the denominator together.
+  g <- igraph::make_empty_graph(n = 9, directed = FALSE)
+  g <- igraph::add_edges(g, c(1, 2, 2, 3, 3, 4))      # block A, one component
+  igraph::V(g)$block <- c(rep("A", 4), rep("B", 4), "C")
+  comp <- igraph::components(g)
+
+  all_blocks <- immNephila:::.block_component_fraction(g, comp, min_block = 1L)
+  no_single  <- immNephila:::.block_component_fraction(g, comp, min_block = 2L)
+
+  # A contributes 4, B contributes 1 (four isolates), C contributes 1.
+  expect_equal(all_blocks, (4 + 1 + 1) / 9)
+  expect_equal(no_single, (4 + 1) / 8)
+  expect_true(no_single < all_blocks)
+})
+
+test_that("min_block returns NA when it drops every block", {
+  g <- igraph::make_empty_graph(n = 3, directed = FALSE)
+  igraph::V(g)$block <- c("A", "B", "C")
+  comp <- igraph::components(g)
+  expect_true(is.na(
+    immNephila:::.block_component_fraction(g, comp, min_block = 2L)))
+})
+
+test_that("summarize_network rejects a nonsense min_block", {
+  data(nephila_example)
+  sub <- nephila_example[nephila_example$sample_id == "patient_01_pre", ]
+  g <- build_network(sub, threshold = 0.15, filter_v = FALSE, verbose = FALSE)
+  expect_error(summarize_network(g, metrics = "basic", min_block = 0),
+               "must be a single number")
+  expect_error(summarize_network(g, metrics = "basic", min_block = c(2, 3)),
+               "must be a single number")
+})

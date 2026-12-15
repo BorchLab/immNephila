@@ -31,10 +31,15 @@ pooled reference on raw names, and 0.0272 after normalising.
 }
 \section{What it does}{
 
-In order: upper-cases and trims; drops a trailing allele suffix
-(\verb{*01}) when \code{drop_allele} is TRUE; resolves an ambiguous call per
-\code{ambiguous}; then strips leading zeros from every numeric field, so
-\code{TRBV02-01} becomes \code{TRBV2-1}.
+In order: upper-cases and trims; rewrites an Adaptive \code{TCRB} locus prefix
+to IMGT's \code{TRB}, so \code{TCRBV20-01} becomes \code{TRBV20-01}; drops a trailing
+allele suffix (\verb{*01}) when \code{drop_allele} is TRUE; resolves an ambiguous
+call per \code{ambiguous}; then strips leading zeros from every numeric field,
+so \code{TRBV02-01} becomes \code{TRBV2-1}.
+
+The prefix rewrite fires only on \code{TCR} followed by a locus letter
+(\code{A}, \code{B}, \code{G}, \code{D}) and a segment letter (\code{V}, \code{D}, \code{J}), so nothing else
+beginning with those three characters is touched.
 
 Zero stripping is deliberately conservative. A zero that is not padding is
 left alone, so \code{TRBV10-3} and \code{TRBV1-10} are unchanged, and \code{TRBV9} and
@@ -52,24 +57,33 @@ loci, along with \code{TRAV14/DV4}, \code{TRAV23/DV6}, \code{TRAV36/DV7} and
 means an ambiguous call, a letter means part of the name. Dual-locus names
 are always returned whole, under every \code{ambiguous} setting.
 
+Adaptive writes the same ambiguity with a comma and the full name on each
+side, \verb{TCRBV12-03,TCRBV12-04}. A comma never appears inside a single gene
+name, so it needs no exception and is treated as an ambiguous call under
+every \code{ambiguous} setting. Under \code{"keep"} a comma tie stays comma-joined
+with each side normalised.
+
 \code{ambiguous = "first"} keeps the first listed gene. That is a stated
 convention, not a disambiguation. Use \code{"drop"} when the V gene carries the
 inference and a wrong assignment would be worse than a missing one.
 }
 
 \examples{
-# Two writings of the same four genes
+# Three writings of the same four genes
 imgt <- c("TRBV9-1", "TRBV2-1", "TRBV20-1", "TRBV10-3")
 adaptive <- c("TRBV09-01", "TRBV02-01", "TRBV20-01*01", "TRBV10-03")
+immunoseq <- c("TCRBV09-01", "TCRBV02-01", "TCRBV20-01*01", "TCRBV10-03")
 identical(normalize_v_gene(imgt), normalize_v_gene(adaptive))
+identical(normalize_v_gene(imgt), normalize_v_gene(immunoseq))
 
 # A zero that is not padding survives, and a dual-locus name stays whole
 normalize_v_gene(c("TRBV10-3", "TRBV1-10", "TRAV29/DV5"))
 
-# An ambiguous call, three ways
+# An ambiguous call, three ways, in both punctuations
 normalize_v_gene("TRBV06-02/06-03", ambiguous = "first")
 normalize_v_gene("TRBV06-02/06-03", ambiguous = "drop")
 normalize_v_gene("TRBV06-02/06-03", ambiguous = "keep")
+normalize_v_gene("TCRBV12-03,TCRBV12-04", ambiguous = "first")
 }
 \seealso{
 \code{\link[=v_vocabulary_overlap]{v_vocabulary_overlap()}} to find out whether two sources need

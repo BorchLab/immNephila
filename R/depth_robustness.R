@@ -67,16 +67,7 @@ rarefy_counts <- function(counts, depth, seed = NULL, reps = 1L) {
            else matrix(counts, nrow = length(counts), ncol = reps))
   }
 
-  if (!is.null(seed)) {
-    if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-      old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-      on.exit(assign(".Random.seed", old_seed, envir = .GlobalEnv),
-              add = TRUE)
-    } else {
-      on.exit(rm(list = ".Random.seed", envir = .GlobalEnv), add = TRUE)
-    }
-    set.seed(seed)
-  }
+  .seed_locally(seed)
 
   # Multivariate hypergeometric via sequential binomial draws over the
   # remaining pool. Avoids materialising a length-`total` pool vector.
@@ -184,16 +175,7 @@ depth_sensitivity <- function(patient_data,
          call. = FALSE)
   }
 
-  if (!is.null(seed)) {
-    if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-      old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-      on.exit(assign(".Random.seed", old_seed, envir = .GlobalEnv),
-              add = TRUE)
-    } else {
-      on.exit(rm(list = ".Random.seed", envir = .GlobalEnv), add = TRUE)
-    }
-    set.seed(seed)
-  }
+  .seed_locally(seed)
 
   # Build the kernel once: every rarefied solve reuses it
   if (method == "sinkhorn") {
