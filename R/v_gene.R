@@ -10,10 +10,15 @@
 #' pooled reference on raw names, and 0.0272 after normalising.
 #'
 #' @section What it does:
-#' In order: upper-cases and trims; drops a trailing allele suffix
-#' (`*01`) when `drop_allele` is TRUE; resolves an ambiguous call per
-#' `ambiguous`; then strips leading zeros from every numeric field, so
-#' `TRBV02-01` becomes `TRBV2-1`.
+#' In order: upper-cases and trims; rewrites an Adaptive `TCRB` locus prefix
+#' to IMGT's `TRB`, so `TCRBV20-01` becomes `TRBV20-01`; drops a trailing
+#' allele suffix (`*01`) when `drop_allele` is TRUE; resolves an ambiguous
+#' call per `ambiguous`; then strips leading zeros from every numeric field,
+#' so `TRBV02-01` becomes `TRBV2-1`.
+#'
+#' The prefix rewrite fires only on `TCR` followed by a locus letter
+#' (`A`, `B`, `G`, `D`) and a segment letter (`V`, `D`, `J`), so nothing else
+#' beginning with those three characters is touched.
 #'
 #' Zero stripping is deliberately conservative. A zero that is not padding is
 #' left alone, so `TRBV10-3` and `TRBV1-10` are unchanged, and `TRBV9` and
@@ -28,6 +33,12 @@
 #' `TRAV38-2/DV8`. These are told apart by what follows the slash: a digit
 #' means an ambiguous call, a letter means part of the name. Dual-locus names
 #' are always returned whole, under every `ambiguous` setting.
+#'
+#' Adaptive writes the same ambiguity with a comma and the full name on each
+#' side, `TCRBV12-03,TCRBV12-04`. A comma never appears inside a single gene
+#' name, so it needs no exception and is treated as an ambiguous call under
+#' every `ambiguous` setting. Under `"keep"` a comma tie stays comma-joined
+#' with each side normalised.
 #'
 #' `ambiguous = "first"` keeps the first listed gene. That is a stated
 #' convention, not a disambiguation. Use `"drop"` when the V gene carries the
@@ -46,18 +57,21 @@
 #'   this before they are compared.
 #'
 #' @examples
-#' # Two writings of the same four genes
+#' # Three writings of the same four genes
 #' imgt <- c("TRBV9-1", "TRBV2-1", "TRBV20-1", "TRBV10-3")
 #' adaptive <- c("TRBV09-01", "TRBV02-01", "TRBV20-01*01", "TRBV10-03")
+#' immunoseq <- c("TCRBV09-01", "TCRBV02-01", "TCRBV20-01*01", "TCRBV10-03")
 #' identical(normalize_v_gene(imgt), normalize_v_gene(adaptive))
+#' identical(normalize_v_gene(imgt), normalize_v_gene(immunoseq))
 #'
 #' # A zero that is not padding survives, and a dual-locus name stays whole
 #' normalize_v_gene(c("TRBV10-3", "TRBV1-10", "TRAV29/DV5"))
 #'
-#' # An ambiguous call, three ways
+#' # An ambiguous call, three ways, in both punctuations
 #' normalize_v_gene("TRBV06-02/06-03", ambiguous = "first")
 #' normalize_v_gene("TRBV06-02/06-03", ambiguous = "drop")
 #' normalize_v_gene("TRBV06-02/06-03", ambiguous = "keep")
+#' normalize_v_gene("TCRBV12-03,TCRBV12-04", ambiguous = "first")
 #' @export
 normalize_v_gene <- function(x,
                              drop_allele = TRUE,
@@ -68,18 +82,27 @@ normalize_v_gene <- function(x,
   v <- toupper(trimws(as.character(x)))
   na <- is.na(v)
 
+  # Adaptive writes the locus as TCRB where IMGT writes TRB, so TCRBV20-01 and
+  # TRBV20-1 are the same gene spelled two ways and match nothing at all. Only
+  # rewritten when a locus letter and a segment letter follow, so nothing else
+  # beginning with TCR is touched.
+  v <- sub("^TCR([ABGD])([VDJ])", "TR\\1\\2", v)
+
   # Split the allele off before any zero stripping. IMGT writes alleles
   # two-digit (*01), so the padding rule must not reach into them.
   allele <- sub("^[^*]*", "", v)
   allele[is.na(v)] <- NA_character_
   v <- sub("\\*[0-9]+$", "", v)
 
-  # A digit after the slash is an ambiguous call. A letter is part of a
-  # dual-locus IMGT name (TRAV29/DV5) and must survive untouched.
-  amb <- grepl("/[0-9]", v) & !na
+  # A comma is Adaptive's ambiguity separator and never appears inside a
+  # single gene name, so a comma is an ambiguous call with no exception to
+  # check for. A digit after a slash is the IMGT form of the same thing. A
+  # letter after a slash is part of a dual-locus name (TRAV29/DV5) and must
+  # survive untouched.
+  amb <- (grepl("/[0-9]", v) | grepl(",", v, fixed = TRUE)) & !na
   v <- switch(
     ambiguous,
-    first = ifelse(amb, sub("/.*$", "", v), v),
+    first = ifelse(amb, sub("[/,].*$", "", v), v),
     drop  = ifelse(amb, NA_character_, v),
     keep  = v
   )

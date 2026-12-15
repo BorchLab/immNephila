@@ -10,7 +10,8 @@ summarize_network(
   community_method = c("leiden", "louvain", "walktrap"),
   resolution = 1,
   normalize_by_size = TRUE,
-  centrality_cutoff = NULL
+  centrality_cutoff = NULL,
+  min_block = 1L
 )
 }
 \arguments{
@@ -38,6 +39,16 @@ calculation or a positive number to set the cutoff. The cutoff used is
 returned as \code{centrality$cutoff} (\code{NA} when exact). Path length counts
 hops. Edge weights are similarities, not lengths, so betweenness and
 closeness ignore them.}
+
+\item{min_block}{Smallest block counted by
+\code{block_largest_component_fraction}. A block of one node has a
+largest-component share of exactly 1 and nothing to connect, so on a
+graph with many tiny blocks the unfiltered statistic reads high for a
+reason that has nothing to do with the threshold. Blocks below
+\code{min_block} are dropped from both terms. \code{1L} (default) keeps every
+block and reproduces the unfiltered value exactly. Affects only that one
+column; \code{largest_block_fraction} is the combinatorial ceiling over all
+nodes and is left alone.}
 }
 \value{
 A named list of class \code{"immNephila_summary"} with metric
@@ -51,7 +62,8 @@ bigger than the block holding it; on the pooled reference that ceiling
 was 8.21\%, so a gate demanding more than 0.5 could never be met whatever
 the threshold. \code{block_largest_component_fraction} is the size-weighted
 mean, over blocks, of each block's largest-component share, which is the
-connectivity question the global figure cannot answer. Both are
+connectivity question the global figure cannot answer. Set \code{min_block}
+to drop blocks too small to carry the question. Both are
 \code{NA_real_} when the graph carries no block attribute.
 
 In \code{clustering}, \code{clustering_coefficient} is an alias of

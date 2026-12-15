@@ -222,24 +222,83 @@ private_fraction <- function(occ) {
 #'
 #' Two properties make this usable where a shared-pool null is not.
 #'
-#' **The matching is symmetric and capped.** For each (donor, stratum) cell the
-#' draw size is `m = min(need, avail)`, applied to BOTH sides. Drawing the
-#' target at full size and the background at whatever is available compares two
-#' different sample sizes, and sharing rates are not invariant to that. The
-#' returned `frac_capped` says how much of the target the cap removed; a large
-#' value means the background could not match the target and the comparison is
-#' thin rather than negative.
+#' **Abundance is controlled by reweighting, not by a draw.** Each side's
+#' recurrence is counted on the whole set, and the background's rate is then
+#' standardised onto the target's own (donor, stratum) composition. Nothing is
+#' subsampled, so the estimate is deterministic and `B` and `seed` affect only
+#' the legacy schemes below.
 #'
 #' **The background excludes the target's own clonotypes** and is restricted to
 #' the target's donors, so neither side can share by construction.
 #'
+#' @section Why equal counts were wrong:
+#' Up to and including 0.99.4 this function drew `m = min(need, avail)`
+#' clonotypes from BOTH pools, described as symmetric matching. It is not
+#' symmetric. The target pool in cell (j, s) holds exactly `need` clonotypes,
+#' so whenever the background can meet the need, `m == need` and the target is
+#' returned whole while the background, holding `avail >> need`, is thinned.
+#'
+#' Co-occurrence does not survive thinning at the same rate as membership. A
+#' clonotype present in exactly i of the matched cells, retained with per-cell
+#' probability p, is counted as shared (K >= k) with probability
+#' \eqn{P(B(i,p) \ge k)} but counted at all with probability
+#' \eqn{1 - (1-p)^i}, so
+#'
+#' \deqn{r_k(p) = \frac{\sum_i n_i P(B(i,p) \ge k)}{\sum_i n_i (1 - (1-p)^i)}
+#'       \approx p^{\,k-1}\,\frac{\sum_i n_i \binom{i}{k}}{\sum_i i\,n_i}
+#'       \quad (p \to 0).}
+#'
+#' One side at \eqn{p = 1} and the other at \eqn{p = m/\mathrm{avail}}
+#' therefore scales the ratio by roughly \eqn{p^{-(k-1)}}. The direction
+#' depends only on which pool is larger, so the same code inflates where the
+#' background is deeper than the target and deflates where it is shallower.
+#'
+#' `frac_capped` cannot see this. It is `1 - sum(m)/sum(need)`, which reports
+#' only the `avail < need` direction; in the other direction it is exactly 0
+#' while the bias is at its worst. Read `f_target_med` and `f_bg_med` instead:
+#' they are the per-cell retention fractions, and a pair like (1.000, 0.002) is
+#' the defect.
+#'
 #' @param target data.frame or data.table with `donor`, `clone`, `count`.
 #' @param background The pool to draw the matched comparison from, same columns.
-#' @param B Draws per side. Default 200.
+#' @param B Draws per side, used only by the legacy `scheme` values. Default
+#'   200.
 #' @param k_max Largest k to report. Defaults to the donor count.
-#' @param seed RNG seed.
-#' @return A data.table with one row per k: n_matched, n_target, frac_capped,
-#'   r_target, r_bg, r_target_lo, r_bg_hi, enrichment, p_perm.
+#' @param scheme `"none"` (default) counts both sides whole and standardises
+#'   the background onto the target's abundance profile. `"equal_count"` is the
+#'   pre-0.99.5 behaviour, biased by the pool-size ratio, retained only to
+#'   re-derive published numbers. `"equal_fraction"` draws the same per-cell
+#'   fraction from both pools, which removes the pool-size bias but introduces
+#'   one that depends on both sides' donor-multiplicity distributions, i.e. on
+#'   the quantity being measured. Only `"none"` is unbiased.
+#' @param seed Integer seed for the legacy draws, or `NULL` to use
+#'   the ambient stream. When supplied, the RNG is seeded for this call
+#'   only and the caller's `.Random.seed` is restored on exit. Under
+#'   `scheme = "none"` there is no draw and the seed changes nothing.
+#' @return A data.table with one row per k. Always: n_matched, n_target,
+#'   frac_capped, r_target, r_bg, r_target_lo, r_bg_hi, enrichment, p_perm,
+#'   p_method, scheme, f_target_med, f_bg_med, frac_cells_whole_target.
+#'   Under `scheme = "none"` also n_bg_used, n_shared_target, n_shared_bg,
+#'   enrichment_lo, enrichment_hi, r_bg_std, enrichment_std,
+#'   std_weight_covered, r_target_all, r_bg_all, enrichment_all.
+#'
+#'   Three enrichments, and which to quote. `enrichment` is the headline:
+#'   counted whole over the cells both sides populate. `enrichment_std` is the
+#'   abundance-controlled reading. `enrichment_all` drops the cell restriction.
+#'   Quote `enrichment` with `enrichment_std` beside it, and when they disagree
+#'   about which side of 1 the result falls on, report the disagreement.
+#'
+#' @section What p_perm means:
+#' Under the legacy draw schemes `p_perm` compared `r_target` against the
+#' spread of the BACKGROUND's own draws. That is Monte Carlo noise in a
+#' subsample, not a hypothesis about donor sharing, and with no overlap it pins
+#' to `1/(B+1)` whatever the data say. Under `scheme = "none"` it holds a
+#' one-sided Fisher exact test on the 2x2 of (shared, not shared) by (target,
+#' background). `p_method` says which produced the value. Clonotypes within a
+#' donor are correlated, so the Fisher p bounds counting noise only and is
+#' optimistic; `enrichment_lo` and `enrichment_hi` carry the Katz 95% interval
+#' on the log ratio and inherit the same caveat.
+#'
 #' @section Reading a zero:
 #' A target that shares nothing is not evidence of privateness until the
 #' comparison had the power to see sharing. Pair every zero with
@@ -259,15 +318,19 @@ private_fraction <- function(occ) {
 #'   clone = rep(paste0("b", seq_len(10)), times = 6),
 #'   count = rpois(60, 20) + 1
 #' )
-#' # B is small here to keep the example quick; use the default for real work.
-#' matched_background(target, background, B = 20)
+#' matched_background(target, background)
 #' # r_target is 0 beyond k = 1 while r_bg is not, so enrichment is 0: this
 #' # target shares less than its matched background. Before reading that as
-#' # privateness, check frac_capped (0 here, so the background did match the
-#' # target) and pair the zero with min_detectable_enrichment().
+#' # privateness, pair the zero with min_detectable_enrichment(). Do NOT read
+#' # frac_capped as the health check: it is 0 here because the background was
+#' # deep enough, which is the one case it cannot report on. f_target_med and
+#' # f_bg_med are both 1 under the default scheme, because nothing was drawn.
 #' @export
 matched_background <- function(target, background, B = 200L, k_max = NULL,
+                               scheme = c("none", "equal_fraction",
+                                          "equal_count"),
                                seed = 42L) {
+  scheme <- match.arg(scheme)
   need <- c("donor", "clone", "count")
   for (nm in c("target", "background")) {
     x <- get(nm)
@@ -276,7 +339,7 @@ matched_background <- function(target, background, B = 200L, k_max = NULL,
            paste(setdiff(need, names(x)), collapse = ", "), call. = FALSE)
     }
   }
-  set.seed(seed)
+  .seed_locally(seed)
   tg <- data.table::as.data.table(target)[, list(count = sum(count)),
                                           by = c("donor", "clone")]
   bg <- data.table::as.data.table(background)[, list(count = sum(count)),
@@ -304,50 +367,162 @@ matched_background <- function(target, background, B = 200L, k_max = NULL,
       k = ks, n_matched = 0L, n_target = data.table::uniqueN(tg$clone),
       frac_capped = 1, r_target = NA_real_, r_bg = NA_real_,
       r_target_lo = NA_real_, r_bg_hi = NA_real_, enrichment = NA_real_,
-      p_perm = NA_real_))
+      p_perm = NA_real_, p_method = NA_character_, scheme = scheme,
+      f_target_med = NA_real_, f_bg_med = NA_real_,
+      frac_cells_whole_target = NA_real_))
   }
 
-  tpool <- split(tg$clone, paste(tg$donor, tg$stratum))
-  bpool <- split(bg$clone, paste(bg$donor, bg$stratum))
+  # The per-cell retention fractions frac_capped is blind to. f_bg below 1
+  # with f_target at 1 is the inflating direction and the reverse deflates,
+  # so these are the two numbers a screen for the old defect has to read.
+  f_t <- cell$m / cell$need
+  f_b <- cell$m / cell$avail
+  cell_diag <- list(
+    f_target_med = stats::median(f_t),
+    f_bg_med = stats::median(f_b),
+    frac_cells_whole_target = mean(cell$m == cell$need))
+
   keys <- paste(cell$donor, cell$stratum)
+  tkeep <- tg[paste(tg$donor, tg$stratum) %in% keys, ]
+  bkeep <- bg[paste(bg$donor, bg$stratum) %in% keys, ]
 
-  draw <- function(pool) {
-    cl <- unlist(lapply(seq_len(nrow(cell)), function(i) {
-      p <- pool[[keys[i]]]
-      if (is.null(p) || !length(p)) return(character(0))
-      sample(p, min(cell$m[i], length(p)))
-    }), use.names = FALSE)
-    if (!length(cl)) return(rep(NA_real_, k_max))
-    K <- as.integer(table(cl))
-    vapply(ks, function(k) sum(K >= k) / length(K), numeric(1))
+  if (scheme == "none") {
+    kcount <- function(x) {
+      if (!nrow(x)) {
+        return(data.table::data.table(clone = character(0), K = integer(0),
+                                      smax = numeric(0)))
+      }
+      # .N, not uniqueN(donor): x is already unique by (donor, clone) from
+      # the aggregation above, so they agree, and .N takes data.table's
+      # GForce path. 5.4 s against 26.3 s on a 1.81M-clonotype background.
+      x[, list(K = .N, smax = max(count)), by = "clone"]
+    }
+    Kt <- kcount(tkeep)
+    Kb <- kcount(bkeep)
+    # A clonotype's stratum is its largest within-donor count. Pooling the
+    # counts across donors would condition the stratum on the outcome.
+    if (nrow(Kt)) Kt[, "stratum" := size_stratum(smax)]
+    if (nrow(Kb)) Kb[, "stratum" := size_stratum(smax)]
+    Ct <- nrow(Kt)
+    Cb <- nrow(Kb)
+    nts <- vapply(ks, function(k) sum(Kt$K >= k), numeric(1))
+    nbs <- vapply(ks, function(k) sum(Kb$K >= k), numeric(1))
+    r_t <- if (Ct) nts / Ct else rep(NA_real_, k_max)
+    r_b <- if (Cb) nbs / Cb else rep(NA_real_, k_max)
+
+    # Direct standardisation: the background's recurrence reweighted onto the
+    # target's own abundance profile. This is what the stratum matching was
+    # for, and it needs no draw to do it.
+    wt <- if (Ct) Kt[, list(w = .N), by = "stratum"] else data.table::data.table()
+    std <- vapply(ks, function(k) {
+      if (!Ct || !Cb) return(c(NA_real_, NA_real_))
+      b <- Kb[, list(nb = .N, sh = sum(K >= k)), by = "stratum"]
+      mm <- merge(wt, b, by = "stratum")
+      if (!nrow(mm)) return(c(NA_real_, NA_real_))
+      c(sum((mm$w / sum(mm$w)) * (mm$sh / mm$nb)), sum(mm$w) / sum(wt$w))
+    }, numeric(2))
+
+    # The same counts with no cell restriction: the full target against the
+    # full donor-restricted background. r_target above drops target clonotypes
+    # sitting in a (donor, stratum) the background cannot populate, so keeping
+    # both means nobody has to re-derive the difference.
+    KtA <- kcount(tg)
+    KbA <- kcount(bg)
+    r_t_all <- if (nrow(KtA)) {
+      vapply(ks, function(k) mean(KtA$K >= k), numeric(1))
+    } else rep(NA_real_, k_max)
+    r_b_all <- if (nrow(KbA)) {
+      vapply(ks, function(k) mean(KbA$K >= k), numeric(1))
+    } else rep(NA_real_, k_max)
+
+    inf <- vapply(ks, function(k) {
+      a <- nts[k]
+      c2 <- nbs[k]
+      if (!Ct || !Cb) return(c(NA_real_, NA_real_, NA_real_))
+      p <- tryCatch(stats::fisher.test(
+        matrix(c(a, Ct - a, c2, Cb - c2), 2, 2),
+        alternative = "greater")$p.value, error = function(e) NA_real_)
+      if (a == 0 || c2 == 0) return(c(p, NA_real_, NA_real_))
+      se <- sqrt((Ct - a) / (a * Ct) + (Cb - c2) / (c2 * Cb))
+      lr <- log((a / Ct) / (c2 / Cb))
+      c(p, exp(lr - 1.959964 * se), exp(lr + 1.959964 * se))
+    }, numeric(3))
+
+    out <- data.table::data.table(
+      k = ks,
+      n_matched = Ct,
+      n_target = data.table::uniqueN(tg$clone),
+      frac_capped = 1 - sum(cell$m) / total_need,
+      r_target = r_t,
+      r_bg = r_b,
+      r_target_lo = NA_real_,
+      r_bg_hi = NA_real_,
+      enrichment = r_t / r_b,
+      p_perm = inf[1, ],
+      p_method = "fisher_1sided",
+      scheme = scheme,
+      n_bg_used = Cb,
+      n_shared_target = nts,
+      n_shared_bg = nbs,
+      enrichment_lo = inf[2, ],
+      enrichment_hi = inf[3, ],
+      r_bg_std = std[1, ],
+      enrichment_std = r_t / std[1, ],
+      std_weight_covered = std[2, ],
+      r_target_all = r_t_all,
+      r_bg_all = r_b_all,
+      enrichment_all = r_t_all / r_b_all)
+  } else {
+    q <- cell$m / pmax(cell$need, cell$avail)
+    n_t <- if (scheme == "equal_count") cell$m else round(q * cell$need)
+    n_b <- if (scheme == "equal_count") cell$m else round(q * cell$avail)
+    tpool <- split(tg$clone, paste(tg$donor, tg$stratum))
+    bpool <- split(bg$clone, paste(bg$donor, bg$stratum))
+
+    draw <- function(pool, n) {
+      cl <- unlist(lapply(seq_len(nrow(cell)), function(i) {
+        p <- pool[[keys[i]]]
+        if (is.null(p) || !length(p) || n[i] < 1) return(character(0))
+        sample(p, min(n[i], length(p)))
+      }), use.names = FALSE)
+      if (!length(cl)) return(rep(NA_real_, k_max))
+      K <- as.integer(table(cl))
+      vapply(ks, function(k) sum(K >= k) / length(K), numeric(1))
+    }
+
+    TT <- matrix(NA_real_, B, k_max)
+    BB <- matrix(NA_real_, B, k_max)
+    for (b in seq_len(B)) {
+      TT[b, ] <- draw(tpool, n_t)
+      BB[b, ] <- draw(bpool, n_b)
+    }
+    r_t <- colMeans(TT, na.rm = TRUE)
+    r_b <- colMeans(BB, na.rm = TRUE)
+
+    out <- data.table::data.table(
+      k = ks,
+      n_matched = sum(n_t),
+      n_target = data.table::uniqueN(tg$clone),
+      frac_capped = 1 - sum(cell$m) / total_need,
+      r_target = r_t,
+      r_bg = r_b,
+      r_target_lo = apply(TT, 2, stats::quantile, 0.025, na.rm = TRUE),
+      r_bg_hi = apply(BB, 2, stats::quantile, 0.975, na.rm = TRUE),
+      enrichment = r_t / r_b,
+      p_perm = vapply(ks, function(k) {
+        v <- BB[, k]
+        v <- v[is.finite(v)]
+        t0 <- r_t[k]
+        if (!is.finite(t0) || !length(v)) return(NA_real_)
+        (1 + sum(v >= t0)) / (1 + length(v))
+      }, numeric(1)),
+      p_method = "bg_draw_quantile",
+      scheme = scheme)
   }
-
-  TT <- matrix(NA_real_, B, k_max)
-  BB <- matrix(NA_real_, B, k_max)
-  for (b in seq_len(B)) {
-    TT[b, ] <- draw(tpool)
-    BB[b, ] <- draw(bpool)
+  for (nm in names(cell_diag)) {
+    data.table::set(out, j = nm, value = cell_diag[[nm]])
   }
-  r_t <- colMeans(TT, na.rm = TRUE)
-  r_b <- colMeans(BB, na.rm = TRUE)
-
-  data.table::data.table(
-    k = ks,
-    n_matched = sum(cell$m),
-    n_target = data.table::uniqueN(tg$clone),
-    frac_capped = 1 - sum(cell$m) / total_need,
-    r_target = r_t,
-    r_bg = r_b,
-    r_target_lo = apply(TT, 2, stats::quantile, 0.025, na.rm = TRUE),
-    r_bg_hi = apply(BB, 2, stats::quantile, 0.975, na.rm = TRUE),
-    enrichment = r_t / r_b,
-    p_perm = vapply(ks, function(k) {
-      v <- BB[, k]
-      v <- v[is.finite(v)]
-      t0 <- r_t[k]
-      if (!is.finite(t0) || !length(v)) return(NA_real_)
-      (1 + sum(v >= t0)) / (1 + length(v))
-    }, numeric(1)))[]
+  out[]
 }
 
 #' Smallest enrichment a comparison could have detected

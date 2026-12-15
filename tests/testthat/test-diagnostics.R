@@ -82,9 +82,11 @@ test_that("min_detectable_enrichment follows the Poisson power formula", {
   expect_error(min_detectable_enrichment(10, 0.1, power = 1), "power must be")
 })
 
-test_that("matched_background caps both sides to the same draw size", {
-  # The target has 50 clonotypes in donor a, the background only 10, so both
-  # sides must be drawn at 10 and frac_capped must report the shortfall.
+test_that("matched_background reports the shortfall without capping", {
+  # The target has 50 clonotypes in donor a, the background only 10. Under the
+  # default scheme neither side is drawn, so n_matched is the clonotype count
+  # the estimate rests on and frac_capped is a diagnostic of how far short the
+  # background fell, not a description of what was done to the data.
   set.seed(5)
   tg <- data.table::data.table(
     donor = rep(c("a", "b"), each = 50),
@@ -93,9 +95,16 @@ test_that("matched_background caps both sides to the same draw size", {
     donor = rep(c("a", "b"), each = 10),
     clone = paste0("b", seq_len(20)), count = 1)
   mb <- matched_background(tg, bg, B = 20L)
-  expect_equal(mb$n_matched[1], 20)              # 10 per donor
-  expect_equal(mb$frac_capped[1], 1 - 20 / 100)  # 100 needed, 20 drawn
+  expect_equal(mb$n_matched[1], 100)             # the whole target
+  expect_equal(mb$n_bg_used[1], 20)              # the whole background
+  expect_equal(mb$frac_capped[1], 1 - 20 / 100)  # 100 needed, 20 available
+  expect_equal(mb$p_method[1], "fisher_1sided")
   expect_true(all(mb$k == seq_len(2)))
+
+  # The legacy path still caps, which is the only reason to keep it.
+  old <- matched_background(tg, bg, B = 20L, scheme = "equal_count")
+  expect_equal(old$n_matched[1], 20)             # 10 per donor
+  expect_equal(old$p_method[1], "bg_draw_quantile")
 })
 
 test_that("matched_background excludes the target's own clonotypes from the background", {

@@ -14,7 +14,9 @@ per feature.}
 
 \item{B}{Permutations. Default 2000.}
 
-\item{seed}{RNG seed.}
+\item{seed}{Integer seed for the random draws, or \code{NULL} to use
+the ambient stream. When supplied, the RNG is seeded for this call
+only and the caller's \code{.Random.seed} is restored on exit.}
 }
 \value{
 A list with

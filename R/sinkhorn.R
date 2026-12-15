@@ -101,10 +101,14 @@
     # say so instead.
     if (c_max / epsilon > 700) {
       epsilon <- c_max / 500
-      message("5% of the median cost (", signif(0.05 * c_typ, 3),
+      # A warning, not a message: this silently changes what is computed, and
+      # suppressMessages() in a pipeline would hide it. The caller has to be
+      # able to see that the epsilon it got is not the one the rule names.
+      warning("5% of the median cost (", signif(0.05 * c_typ, 3),
               ") would underflow exp(-cost / epsilon) against a maximum ",
               "cost of ", signif(c_max, 3), ". Using epsilon = ",
-              signif(epsilon, 3), ". Pass `epsilon` to override.")
+              signif(epsilon, 3), ". Pass `epsilon` to override.",
+              call. = FALSE)
     }
   }
   if (!is.numeric(epsilon) || length(epsilon) != 1 || !(epsilon > 0)) {

@@ -127,7 +127,9 @@ neighbour_purity_int <- function(lab_int, from, to, n, K) {
 #'   counted in both directions internally, so pass each edge once.
 #' @param n Node count. Defaults to `length(labels)`.
 #' @param B Permutations. Default 200.
-#' @param seed RNG seed.
+#' @param seed Integer seed for the random draws, or `NULL` to use
+#'   the ambient stream. When supplied, the RNG is seeded for this call
+#'   only and the caller's `.Random.seed` is restored on exit.
 #' @return A one-row data.table: purity, purity_null, purity_enrichment,
 #'   p_purity, n_scored, n_edges, retention.
 #' @seealso [cluster_purity()]
@@ -166,7 +168,7 @@ purity_loo <- function(labels, from, to, n = length(labels), B = 200L,
       p_purity = NA_real_, n_scored = 0L, n_edges = 0L, retention = 0))
   }
   np <- neighbour_purity_int(li, from, to, n, K)
-  set.seed(seed)
+  .seed_locally(seed)
   draws <- vapply(seq_len(B), function(i)
     neighbour_purity_int(li[sample.int(n)], from, to, n, K)$purity,
     numeric(1))
@@ -283,7 +285,9 @@ auroc_two_sided <- function(x, y) {
 #'   per feature.
 #' @param labels Logical or 0/1 vector, length `nrow(features)`.
 #' @param B Permutations. Default 2000.
-#' @param seed RNG seed.
+#' @param seed Integer seed for the random draws, or `NULL` to use
+#'   the ambient stream. When supplied, the RNG is seeded for this call
+#'   only and the caller's `.Random.seed` is restored on exit.
 #' @return A list with
 #'   \describe{
 #'     \item{summary}{one row: n, n_pos, n_features, obs_best, obs_median,
@@ -324,7 +328,7 @@ family_null <- function(features, labels, B = 2000L, seed = 42L) {
   }
   obs <- apply(M, 2, auroc_two_sided, y = y)
   if (all(is.na(obs))) stop("no feature yielded a usable AUROC.", call. = FALSE)
-  set.seed(seed)
+  .seed_locally(seed)
   null_max <- vapply(seq_len(B), function(i) {
     yp <- sample(y)
     suppressWarnings(max(apply(M, 2, auroc_two_sided, y = yp), na.rm = TRUE))
@@ -576,7 +580,9 @@ epsilon_audit <- function(P, epsilon, max_dist = 1, sparse = TRUE, ...) {
 #' @param dist_fun Optional. A function of two numeric vectors returning a
 #'   distance. The vectors are per-clonotype counts for the two draws, in the
 #'   coordinate system of `counts`. Default: one minus Jaccard on presence.
-#' @param seed RNG seed.
+#' @param seed Integer seed for the random draws, or `NULL` to use
+#'   the ambient stream. When supplied, the RNG is seeded for this call
+#'   only and the caller's `.Random.seed` is restored on exit.
 #' @return A data.table with one row per construction: floor, bias, mean_dist,
 #'   sd_dist, reps, depth, n_clonotypes, total_templates, usable.
 #' @seealso [rarefy_counts()]
@@ -607,7 +613,7 @@ noise_floor <- function(counts, depth, reps = 20L, dist_fun = NULL,
     # there is nothing to add it to.
     as.numeric(tabulate(ii, nbins = length(counts)))
   }
-  set.seed(seed)
+  .seed_locally(seed)
   sh <- rep(NA_real_, reps)
   id <- rep(NA_real_, reps)
   for (r in seq_len(reps)) {

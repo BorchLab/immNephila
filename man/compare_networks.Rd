@@ -11,6 +11,7 @@ compare_networks(
   community_method = c("leiden", "louvain", "walktrap"),
   resolution = 1,
   centrality_cutoff = NULL,
+  min_block = 1L,
   test = c("none", "permutation"),
   n_perm = NULL
 )
@@ -22,7 +23,7 @@ compare_networks(
 
 \item{metrics}{Character vector of metric categories.}
 
-\item{community_method, resolution, centrality_cutoff}{Passed to
+\item{community_method, resolution, centrality_cutoff, min_block}{Passed to
 \code{\link[=summarize_network]{summarize_network()}} for every graph.}
 
 \item{test, n_perm}{Not implemented. A list of networks without group

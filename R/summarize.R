@@ -12,11 +12,20 @@
 #' when some edge does cross a block, because then the quantity is not
 #' defined.
 #'
+#' A block of one node has a largest-component share of exactly 1 and nothing
+#' to connect, so small blocks pull the statistic toward 1 whatever the
+#' threshold does. `min_block` drops them from both terms. The ratio is over
+#' the surviving nodes, not over all of them, so dropping a block removes it
+#' from the question rather than scoring it zero.
+#'
 #' @param graph An igraph object.
 #' @param comp The result of `igraph::components(graph)`.
-#' @return A number in (0, 1], or NA_real_.
+#' @param min_block Blocks with fewer than this many nodes are dropped from
+#'   both the numerator and the denominator. `1L` keeps every block and is
+#'   identical to the unfiltered statistic.
+#' @return A number in (0, 1], or NA_real_ when no block survives.
 #' @noRd
-.block_component_fraction <- function(graph, comp) {
+.block_component_fraction <- function(graph, comp, min_block = 1L) {
   blk <- igraph::vertex_attr(graph, "block")
   if (is.null(blk)) blk <- igraph::vertex_attr(graph, "v_gene")
   if (is.null(blk)) return(NA_real_)
@@ -28,8 +37,15 @@
   }
   dt <- data.table::data.table(comp = comp$membership, blk = as.character(blk))
   per_comp <- dt[, list(size = .N, blk = blk[1]), by = "comp"]
-  per_blk <- per_comp[, list(biggest = max(size)), by = "blk"]
-  sum(per_blk$biggest) / n
+  per_blk <- per_comp[, list(biggest = max(size), n_block = sum(size)),
+                      by = "blk"]
+  if (min_block > 1L) {
+    per_blk <- per_blk[per_blk$n_block >= min_block, ]
+    if (!nrow(per_blk)) return(NA_real_)
+  }
+  # sum(n_block) is n when nothing is dropped, because every node sits in one
+  # component and every component in one block.
+  sum(per_blk$biggest) / sum(per_blk$n_block)
 }
 
 
@@ -72,6 +88,15 @@
 #'   returned as `centrality$cutoff` (`NA` when exact). Path length counts
 #'   hops. Edge weights are similarities, not lengths, so betweenness and
 #'   closeness ignore them.
+#' @param min_block Smallest block counted by
+#'   `block_largest_component_fraction`. A block of one node has a
+#'   largest-component share of exactly 1 and nothing to connect, so on a
+#'   graph with many tiny blocks the unfiltered statistic reads high for a
+#'   reason that has nothing to do with the threshold. Blocks below
+#'   `min_block` are dropped from both terms. `1L` (default) keeps every
+#'   block and reproduces the unfiltered value exactly. Affects only that one
+#'   column; `largest_block_fraction` is the combinatorial ceiling over all
+#'   nodes and is left alone.
 #'
 #' @return A named list of class `"immNephila_summary"` with metric
 #'   categories as elements.
@@ -84,7 +109,8 @@
 #'   was 8.21%, so a gate demanding more than 0.5 could never be met whatever
 #'   the threshold. `block_largest_component_fraction` is the size-weighted
 #'   mean, over blocks, of each block's largest-component share, which is the
-#'   connectivity question the global figure cannot answer. Both are
+#'   connectivity question the global figure cannot answer. Set `min_block`
+#'   to drop blocks too small to carry the question. Both are
 #'   `NA_real_` when the graph carries no block attribute.
 #'
 #'   In `clustering`, `clustering_coefficient` is an alias of
@@ -107,12 +133,18 @@ summarize_network <- function(graph,
                                                     "walktrap"),
                               resolution = 1.0,
                               normalize_by_size = TRUE,
-                              centrality_cutoff = NULL) {
+                              centrality_cutoff = NULL,
+                              min_block = 1L) {
   if (!igraph::is_igraph(graph)) {
     stop("`graph` must be an igraph object.", call. = FALSE)
   }
   metrics <- match.arg(metrics, several.ok = TRUE)
   community_method <- match.arg(community_method)
+  if (!is.numeric(min_block) || length(min_block) != 1 || is.na(min_block) ||
+      min_block < 1) {
+    stop("`min_block` must be a single number >= 1.", call. = FALSE)
+  }
+  min_block <- as.integer(min_block)
 
   n <- igraph::vcount(graph)
   m <- igraph::ecount(graph)
@@ -130,7 +162,7 @@ summarize_network <- function(graph,
       largest_component_fraction = max(comp$csize) / n,
       largest_block_fraction = .largest_block_fraction(graph),
       block_largest_component_fraction =
-        .block_component_fraction(graph, comp),
+        .block_component_fraction(graph, comp, min_block),
       mean_degree = mean(deg),
       median_degree = median(deg),
       degree_entropy = shannon_entropy(tabulate(deg + 1))
@@ -277,7 +309,7 @@ print.immNephila_summary <- function(x, ...) {
 #' @param ... igraph objects to compare.
 #' @param graphs Alternatively, a named list of igraph objects.
 #' @param metrics Character vector of metric categories.
-#' @param community_method,resolution,centrality_cutoff Passed to
+#' @param community_method,resolution,centrality_cutoff,min_block Passed to
 #'   [summarize_network()] for every graph.
 #' @param test,n_perm Not implemented. A list of networks without group
 #'   labels defines no null hypothesis, so there is nothing to permute.
@@ -302,6 +334,7 @@ compare_networks <- function(...,
                                                    "walktrap"),
                              resolution = 1.0,
                              centrality_cutoff = NULL,
+                             min_block = 1L,
                              test = c("none", "permutation"),
                              n_perm = NULL) {
   test <- match.arg(test)
@@ -327,7 +360,8 @@ compare_networks <- function(...,
   summaries <- lapply(graphs, summarize_network, metrics = metrics,
                       community_method = community_method,
                       resolution = resolution,
-                      centrality_cutoff = centrality_cutoff)
+                      centrality_cutoff = centrality_cutoff,
+                      min_block = min_block)
 
   # Flatten each summary into a named vector
   rows <- lapply(summaries, function(s) {
